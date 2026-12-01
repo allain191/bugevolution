@@ -1,9 +1,8 @@
-
 --==================================================
--- FEASTFRUIT SIMPLE V4.14 FULL
+-- FEASTFRUIT SIMPLE V4.16 FULL
+-- SCROLL MENU + ESP REAL SIZE + TP PLAYER
 -- AUTO EVENT + AUTO EXP + FPS/PICKUP MONITOR
--- DRAG MENU + SCROLL MENU
--- KHÔNG CÓ AUTO VOIDORB
+-- NO AUTO VOIDORB
 --==================================================
 
 local Players = game:GetService("Players")
@@ -30,13 +29,13 @@ local AUTO_SPIN = false
 local ANTI_AFK_ENABLED = true
 local MONITOR_ENABLED = false
 
-local COLLECT_TIME = 6.0
+local COLLECT_TIME = 6
 local FRUIT_DELAY = 0.5
-local WAIT_AFTER = 1.0
-local WAIT_BRING = 12.0
+local WAIT_AFTER = 1
+local WAIT_BRING = 12
 local EAT_DELAY = 0.5
-local SPIN_DELAY = 3.0
-local ANTI_AFK_DELAY = 30.0
+local SPIN_DELAY = 2
+local ANTI_AFK_DELAY = 30
 local ORB_DELAY = 0.01
 
 local CYCLE_STATE = "IDLE"
@@ -48,8 +47,6 @@ local lastAntiAfk = os.clock()
 local lastOrbTeleport = 0
 
 local antiAfkStatus = "Chưa bấm"
-local antiAfkMethod = "Click ảo"
-
 local cachedBag = nil
 local cachedFeast = nil
 
@@ -60,265 +57,60 @@ local lastFruit = nil
 local visitedFruits = {}
 local cycleFruitCount = 0
 
---==================================================
--- MONITOR DATA
---==================================================
-
-local eventSamples = {}
-local orbSamples = {}
-
-local eventTracking = {}
-local orbTracking = {}
-
-local fpsValue = 0
-local fpsFrames = 0
-local fpsLastUpdate = os.clock()
-
-local function addSample(sampleList, value)
-    table.insert(sampleList, value)
-
-    while #sampleList > 10 do
-        table.remove(sampleList, 1)
-    end
-end
-
-local function getAverage(sampleList)
-    if #sampleList == 0 then
-        return nil
-    end
-
-    local total = 0
-
-    for _, value in ipairs(sampleList) do
-        total += value
-    end
-
-    return total / #sampleList
-end
-
-local function trackPickup(trackTable, obj)
-    if not obj then return end
-
-    if not trackTable[obj] then
-        trackTable[obj] = os.clock()
-    end
-end
-
-local function updatePickupTracking(trackTable, sampleList)
-    for obj, startTime in pairs(trackTable) do
-        local exists = false
-
-        pcall(function()
-            exists = obj:IsDescendantOf(workspace)
-        end)
-
-        if not exists then
-            local elapsed = os.clock() - startTime
-
-            if elapsed > 0 and elapsed < 60 then
-                addSample(sampleList, elapsed)
-            end
-
-            trackTable[obj] = nil
-        elseif os.clock() - startTime > 60 then
-            trackTable[obj] = nil
-        end
-    end
-end
-
--- FPS
-RunService.RenderStepped:Connect(function()
-    fpsFrames += 1
-
-    local now = os.clock()
-
-    if now - fpsLastUpdate >= 1 then
-        fpsValue = fpsFrames / (now - fpsLastUpdate)
-        fpsFrames = 0
-        fpsLastUpdate = now
-    end
-end)
+local ESP_MODE = "OFF"
+local ESP_FOLDER_NAME = "FeastFruit_ESP_V16"
+local ESP_REFRESH = 0.5
+local lastESPRefresh = 0
 
 --==================================================
--- MÀU SẮC
+-- COLORS
 --==================================================
 
-local BG = Color3.fromRGB(10,12,22)
-local PANEL = Color3.fromRGB(20,24,40)
-local CARD = Color3.fromRGB(28,33,52)
-local BUTTON = Color3.fromRGB(38,44,68)
-local PURPLE = Color3.fromRGB(133,91,255)
-local GREEN = Color3.fromRGB(35,210,145)
-local RED = Color3.fromRGB(255,80,80)
-local WHITE = Color3.fromRGB(245,247,255)
-local MUTED = Color3.fromRGB(130,140,165)
-local YELLOW = Color3.fromRGB(255,200,80)
-local CYAN = Color3.fromRGB(80,200,255)
-local ORANGE = Color3.fromRGB(255,150,50)
+local BG = Color3.fromRGB(10, 12, 22)
+local PANEL = Color3.fromRGB(20, 24, 40)
+local CARD = Color3.fromRGB(28, 33, 52)
+local BUTTON = Color3.fromRGB(38, 44, 68)
+local PURPLE = Color3.fromRGB(145, 75, 255)
+local PURPLE_DARK = Color3.fromRGB(75, 30, 145)
+local GREEN = Color3.fromRGB(35, 210, 145)
+local RED = Color3.fromRGB(255, 80, 80)
+local WHITE = Color3.fromRGB(245, 247, 255)
+local MUTED = Color3.fromRGB(160, 165, 190)
+local YELLOW = Color3.fromRGB(255, 220, 55)
+local CYAN = Color3.fromRGB(70, 220, 255)
+local ORANGE = Color3.fromRGB(255, 150, 50)
 
-local function log(...)
-    local args = {...}
-    local str = ""
-
-    for i = 1, #args do
-        if i > 1 then
-            str = str .. " "
-        end
-
-        str = str .. tostring(args[i])
-    end
-
-    print("[SIMPLE]", str)
-end
+--==================================================
+-- CLEAN OLD UI
+--==================================================
 
 for _, name in ipairs({
+    "FeastFruitSimple",
     "FeastFruitV14_0",
-    "FeastFruitSimple"
+    ESP_FOLDER_NAME
 }) do
     local old = PlayerGui:FindFirstChild(name)
-
     if old then
         old:Destroy()
     end
 end
 
+local ESP_FOLDER = Instance.new("Folder")
+ESP_FOLDER.Name = ESP_FOLDER_NAME
+ESP_FOLDER.Parent = PlayerGui
+
 --==================================================
--- ANTI-AFK
+-- HELPERS
 --==================================================
 
-local function getPlatform()
-    if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
-        return "mobile"
-    elseif UserInputService.KeyboardEnabled and not UserInputService.TouchEnabled then
-        return "pc"
-    else
-        return "hybrid"
-    end
+local function log(...)
+    print("[FEASTFRUIT]", ...)
 end
 
-local PLATFORM = getPlatform()
-
-local function antiAfkTick()
-    local clickSuccess = false
-
-    pcall(function()
-        VirtualUser:CaptureController()
-
-        if PLATFORM == "pc" then
-            VirtualUser:ClickButton2(Vector2.new(0, 0))
-        else
-            VirtualUser:Button1Down(Vector2.new(250, 250))
-            VirtualUser:Button1Up(Vector2.new(250, 250))
-        end
-
-        clickSuccess = true
-    end)
-
-    if clickSuccess then
-        antiAfkStatus = "Đã bấm"
-        antiAfkMethod = "Click ảo (OK)"
-        log("Anti-AFK: Click ảo thành công")
-    else
-        antiAfkStatus = "Bị chặn (Xoay Cam)"
-        antiAfkMethod = "Xoay Camera"
-
-        pcall(function()
-            local camera = workspace.CurrentCamera
-
-            if camera then
-                local currentCFrame = camera.CFrame
-                camera.CFrame = currentCFrame * CFrame.Angles(0, math.rad(10), 0)
-                task.wait(0.1)
-                camera.CFrame = currentCFrame
-            end
-        end)
-
-        log("Anti-AFK: Click bị chặn -> Đã xoay Camera")
-    end
-end
-
---==================================================
--- HÀM CHUNG
---==================================================
-
-local function getRoot()
-    local char = player.Character
+local function getRoot(plr)
+    plr = plr or player
+    local char = plr.Character
     return char and char:FindFirstChild("HumanoidRootPart")
-end
-
-local function teleport(pos)
-    local root = getRoot()
-
-    if root then
-        root.CFrame = CFrame.new(pos + Vector3.new(0,5,0))
-    end
-end
-
-local function getText(obj)
-    if not obj then return nil end
-
-    local ok, v = pcall(function()
-        return obj.Text
-    end)
-
-    if ok and type(v) == "string" then
-        return v
-    end
-end
-
-local function parseFood(v)
-    if not v then return nil end
-
-    local n = v:match("(%d+)%s*/%s*10")
-
-    if n then
-        return math.clamp(tonumber(n), 0, 10)
-    end
-end
-
-local function readBagFood()
-    local map = PlayerGui:FindFirstChild("MapButton")
-    local carry = map and map:FindFirstChild("FeastCarry")
-    local count = carry and carry:FindFirstChild("Count")
-
-    return parseFood(getText(count))
-end
-
-local function readPromptFeast()
-    local prompts = PlayerGui:FindFirstChild("ProximityPrompts")
-
-    if not prompts then return nil end
-
-    for _, obj in ipairs(prompts:GetDescendants()) do
-        if obj.Name == "ActionText" then
-            local parent = obj.Parent
-            local objectText = parent and parent:FindFirstChild("ObjectText")
-
-            if getText(objectText) == "The Feast" then
-                return parseFood(getText(obj))
-            end
-        end
-    end
-
-    return nil
-end
-
-local function readSignFeast()
-    local area = workspace:FindFirstChild("FeastArea")
-    local sign = area and area:FindFirstChild("FeastSign")
-    local board = sign and sign:FindFirstChild("FeastBoard")
-    local bar = board and board:FindFirstChild("Bar")
-    local count = bar and bar:FindFirstChild("Count")
-
-    return parseFood(getText(count))
-end
-
-local function readFeast()
-    return readPromptFeast() or readSignFeast()
-end
-
-local function getFruitFolder()
-    return workspace:FindFirstChild("FeastFruit", true)
 end
 
 local function getPosition(obj)
@@ -331,20 +123,192 @@ local function getPosition(obj)
     end
 
     local part = obj:FindFirstChildWhichIsA("BasePart", true)
-
     return part and part.Position
 end
 
+local function teleport(pos)
+    local root = getRoot()
+    if root then
+        root.CFrame = CFrame.new(pos + Vector3.new(0, 5, 0))
+    end
+end
+
+local function getText(obj)
+    if not obj then return nil end
+
+    local ok, value = pcall(function()
+        return obj.Text
+    end)
+
+    if ok and type(value) == "string" then
+        return value
+    end
+end
+
+local function parseFood(value)
+    if not value then return nil end
+
+    local number = value:match("(%d+)%s*/%s*10")
+    if number then
+        return math.clamp(tonumber(number), 0, 10)
+    end
+end
+
+local function makeCorner(obj, radius)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, radius or 10)
+    corner.Parent = obj
+    return corner
+end
+
+local function makeStroke(obj, color, thickness)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = color or PURPLE
+    stroke.Thickness = thickness or 1.5
+    stroke.Parent = obj
+    return stroke
+end
+
+local function makeLabel(parent, text, size, position, textSize, color)
+    local label = Instance.new("TextLabel")
+    label.BackgroundTransparency = 1
+    label.Size = size
+    label.Position = position
+    label.Text = text
+    label.TextColor3 = color or WHITE
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = textSize or 13
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = parent
+    return label
+end
+
+local function makeButton(parent, text, position, size, callback)
+    local button = Instance.new("TextButton")
+    button.Size = size
+    button.Position = position
+    button.BackgroundColor3 = BUTTON
+    button.BorderSizePixel = 0
+    button.Text = text
+    button.TextColor3 = WHITE
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 13
+    button.AutoButtonColor = false
+    button.Parent = parent
+    makeCorner(button, 10)
+
+    if callback then
+        button.MouseButton1Click:Connect(callback)
+    end
+
+    return button
+end
+
 --==================================================
--- AUTO EVENT
+-- SCROLL PAGE
 --==================================================
+
+local function makePage(parent)
+    local page = Instance.new("ScrollingFrame")
+    page.Size = UDim2.new(1, -16, 1, -16)
+    page.Position = UDim2.fromOffset(8, 8)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 4
+    page.ScrollBarImageColor3 = PURPLE
+    page.ScrollingDirection = Enum.ScrollingDirection.Y
+    page.ScrollingEnabled = true
+    page.Active = true
+    page.ClipsDescendants = true
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.Parent = parent
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 10)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = page
+
+    return page
+end
+
+local function makeCard(parent, height)
+    local card = Instance.new("Frame")
+    card.Size = UDim2.new(1, -4, 0, height)
+    card.BackgroundColor3 = CARD
+    card.BorderSizePixel = 0
+    card.Parent = parent
+    makeCorner(card, 12)
+    return card
+end
+
+--==================================================
+-- ANTI AFK
+--==================================================
+
+local function antiAfkTick()
+    local success = pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:Button1Down(Vector2.new(250, 250))
+        VirtualUser:Button1Up(Vector2.new(250, 250))
+    end)
+
+    antiAfkStatus = success and "Đã bấm" or "Không khả dụng"
+end
+
+--==================================================
+-- FOOD READERS
+--==================================================
+
+local function readBagFood()
+    local map = PlayerGui:FindFirstChild("MapButton")
+    local carry = map and map:FindFirstChild("FeastCarry")
+    local count = carry and carry:FindFirstChild("Count")
+    return parseFood(getText(count))
+end
+
+local function readPromptFeast()
+    local prompts = PlayerGui:FindFirstChild("ProximityPrompts")
+    if not prompts then return nil end
+
+    for _, obj in ipairs(prompts:GetDescendants()) do
+        if obj.Name == "ActionText" then
+            local parent = obj.Parent
+            local objectText = parent and parent:FindFirstChild("ObjectText")
+
+            if getText(objectText) == "The Feast" then
+                return parseFood(getText(obj))
+            end
+        end
+    end
+end
+
+local function readSignFeast()
+    local area = workspace:FindFirstChild("FeastArea")
+    local sign = area and area:FindFirstChild("FeastSign")
+    local board = sign and sign:FindFirstChild("FeastBoard")
+    local bar = board and board:FindFirstChild("Bar")
+    local count = bar and bar:FindFirstChild("Count")
+    return parseFood(getText(count))
+end
+
+local function readFeast()
+    return readPromptFeast() or readSignFeast()
+end
+
+--==================================================
+-- FRUIT
+--==================================================
+
+local function getFruitFolder()
+    return workspace:FindFirstChild("FeastFruit", true)
+end
 
 local function scanFruits()
     table.clear(fruits)
     table.clear(fruitQueue)
 
     local folder = getFruitFolder()
-
     if not folder then return end
 
     for _, obj in ipairs(folder:GetChildren()) do
@@ -359,7 +323,6 @@ end
 
 local function refreshFruits()
     local folder = getFruitFolder()
-
     if not folder then return end
 
     local inQueue = {}
@@ -401,7 +364,6 @@ local function getNextFruit()
     for i, obj in ipairs(fruitQueue) do
         if obj and obj.Parent and obj.Name == "FeastFruit"
             and not visitedFruits[obj] and obj ~= lastFruit then
-
             table.insert(candidates, {
                 index = i,
                 obj = obj
@@ -411,23 +373,19 @@ local function getNextFruit()
 
     if #candidates > 0 then
         local pick = candidates[math.random(1, #candidates)]
-
         fruitIndex = pick.index + 1
         lastFruit = pick.obj
         visitedFruits[pick.obj] = true
         cycleFruitCount += 1
-
         return pick.obj
     end
 
     for _, obj in ipairs(fruitQueue) do
         if obj and obj.Parent and obj.Name == "FeastFruit"
             and obj ~= lastFruit then
-
             visitedFruits[obj] = true
             lastFruit = obj
             cycleFruitCount += 1
-
             return obj
         end
     end
@@ -438,16 +396,13 @@ end
 local function resetFruitCycle()
     fruitIndex = 1
     lastFruit = nil
-
     table.clear(visitedFruits)
-
     cycleFruitCount = 0
-
     scanFruits()
 end
 
 --==================================================
--- AUTO EXP | CHỈ ORBS
+-- ORB
 --==================================================
 
 local function getOrbFolder()
@@ -458,12 +413,10 @@ local function getClosestOrb()
     local root = getRoot()
     local folder = getOrbFolder()
 
-    if not root or not folder then
-        return nil
-    end
+    if not root or not folder then return nil end
 
-    local closestOrb = nil
-    local closestDistance = math.huge
+    local closest
+    local shortest = math.huge
 
     for _, obj in ipairs(folder:GetChildren()) do
         local pos = getPosition(obj)
@@ -471,36 +424,28 @@ local function getClosestOrb()
         if pos then
             local distance = (root.Position - pos).Magnitude
 
-            if distance < closestDistance then
-                closestDistance = distance
-                closestOrb = obj
+            if distance < shortest then
+                shortest = distance
+                closest = obj
             end
         end
     end
 
-    return closestOrb
+    return closest
 end
 
 local function farmOneOrb()
     local orb = getClosestOrb()
-
-    if not orb then
-        return nil
-    end
-
     local pos = getPosition(orb)
 
-    if not pos then
-        return nil
+    if pos then
+        teleport(pos)
+        return orb
     end
-
-    teleport(pos)
-
-    return orb
 end
 
 --==================================================
--- PROMPT / SPIN
+-- PROMPT + SPIN
 --==================================================
 
 local function activatePrompt(prompt)
@@ -508,16 +453,12 @@ local function activatePrompt(prompt)
         return false
     end
 
-    if not prompt.Enabled then
-        return false
-    end
+    if not prompt.Enabled then return false end
 
     local root = getRoot()
     local parent = prompt.Parent
 
-    if not root or not parent then
-        return false
-    end
+    if not root or not parent then return false end
 
     local part = parent:IsA("Attachment") and parent.Parent or parent
 
@@ -540,81 +481,1143 @@ end
 
 local function getSpinButton()
     local feastSpin = PlayerGui:FindFirstChild("FeastSpin")
-
-    if not feastSpin then return nil end
-
-    local voidSpin = feastSpin:FindFirstChild("VoidSpin", true)
-
-    if not voidSpin then return nil end
-
-    local wheel = voidSpin:FindFirstChild("SpinWheel", true)
-
-    if not wheel then return nil end
-
-    return wheel:FindFirstChild("SpinButton", true)
+    local voidSpin = feastSpin and feastSpin:FindFirstChild("VoidSpin", true)
+    local wheel = voidSpin and voidSpin:FindFirstChild("SpinWheel", true)
+    return wheel and wheel:FindFirstChild("SpinButton", true)
 end
 
 --==================================================
--- UI CHÍNH
+-- GUI ROOT
 --==================================================
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "FeastFruitSimple"
 gui.ResetOnSpawn = false
-gui.DisplayOrder = 20
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 50
 gui.Parent = PlayerGui
 
-task.spawn(function()
-    while gui.Parent do
-        if ANTI_AFK_ENABLED and os.clock() - lastAntiAfk >= ANTI_AFK_DELAY then
-            antiAfkTick()
-            lastAntiAfk = os.clock()
-        end
+--==================================================
+-- RESPONSIVE MENU
+--==================================================
 
-        task.wait(1)
+local camera = workspace.CurrentCamera
+local viewport = camera and camera.ViewportSize or Vector2.new(800, 600)
+
+local menuWidth = math.min(viewport.X * 0.96, 1050)
+local menuHeight = math.min(viewport.Y * 0.90, 720)
+
+local main = Instance.new("Frame")
+main.Name = "MainMenu"
+main.Size = UDim2.fromOffset(menuWidth, menuHeight)
+main.Position = UDim2.new(0.5, -menuWidth/2, 0.5, -menuHeight/2)
+main.BackgroundColor3 = BG
+main.BorderSizePixel = 0
+main.Active = true
+main.ClipsDescendants = true
+main.Parent = gui
+makeCorner(main, 18)
+makeStroke(main, PURPLE, 2)
+
+--==================================================
+-- HEADER
+--==================================================
+
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 76)
+header.BackgroundColor3 = PANEL
+header.BorderSizePixel = 0
+header.Active = true
+header.Parent = main
+makeCorner(header, 16)
+
+makeLabel(
+    header, "♛",
+    UDim2.fromOffset(55, 55),
+    UDim2.fromOffset(18, 8), 42, PURPLE
+)
+
+makeLabel(
+    header, "FeastFruit Simple",
+    UDim2.new(1, -170, 0, 34),
+    UDim2.fromOffset(78, 10), 23, WHITE
+)
+
+makeLabel(
+    header, "By NetErrror • Enjoy the script!",
+    UDim2.new(1, -170, 0, 22),
+    UDim2.fromOffset(80, 43), 13, MUTED
+)
+
+local minimize = makeButton(
+    header, "−",
+    UDim2.new(1, -105, 0, 14),
+    UDim2.fromOffset(40, 42),
+    nil
+)
+minimize.TextSize = 25
+
+local closeBtn = makeButton(
+    header, "×",
+    UDim2.new(1, -55, 0, 14),
+    UDim2.fromOffset(40, 42),
+    function()
+        gui:Destroy()
+    end
+)
+closeBtn.TextSize = 24
+
+--==================================================
+-- MENU DRAG
+--==================================================
+
+local dragging = false
+local dragStart
+local startPosition
+
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+
+        local x = input.Position.X
+        local buttonArea = header.AbsolutePosition.X + header.AbsoluteSize.X - 115
+
+        if x >= buttonArea then return end
+
+        dragging = true
+        dragStart = input.Position
+        startPosition = main.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if not dragging then return end
+
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+
+        local delta = input.Position - dragStart
+
+        main.Position = UDim2.new(
+            startPosition.X.Scale,
+            startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale,
+            startPosition.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
     end
 end)
 
 --==================================================
--- FPS MONITOR | DƯỚI BÊN TRÁI
+-- BODY + SCROLL SIDEBAR
 --==================================================
+
+local body = Instance.new("Frame")
+body.Size = UDim2.new(1, 0, 1, -76)
+body.Position = UDim2.fromOffset(0, 76)
+body.BackgroundTransparency = 1
+body.Parent = main
+
+local sidebarWidth = math.clamp(menuWidth * 0.23, 105, 190)
+
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.new(0, sidebarWidth, 1, 0)
+sidebar.BackgroundColor3 = PANEL
+sidebar.BorderSizePixel = 0
+sidebar.ClipsDescendants = true
+sidebar.Parent = body
+
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, -sidebarWidth, 1, 0)
+content.Position = UDim2.fromOffset(sidebarWidth, 0)
+content.BackgroundTransparency = 1
+content.ClipsDescendants = true
+content.Parent = body
+
+makeLabel(
+    sidebar, "MENU",
+    UDim2.new(1, -24, 0, 30),
+    UDim2.fromOffset(14, 12), 12, MUTED
+)
+
+local sideScroll = Instance.new("ScrollingFrame")
+sideScroll.Name = "SidebarScroll"
+sideScroll.Size = UDim2.new(1, -8, 1, -82)
+sideScroll.Position = UDim2.fromOffset(4, 48)
+sideScroll.BackgroundTransparency = 1
+sideScroll.BorderSizePixel = 0
+sideScroll.ScrollBarThickness = 3
+sideScroll.ScrollBarImageColor3 = PURPLE
+sideScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+sideScroll.ScrollingEnabled = true
+sideScroll.Active = true
+sideScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+sideScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+sideScroll.Parent = sidebar
+
+local sideLayout = Instance.new("UIListLayout")
+sideLayout.Padding = UDim.new(0, 8)
+sideLayout.SortOrder = Enum.SortOrder.LayoutOrder
+sideLayout.Parent = sideScroll
+
+local sidePadding = Instance.new("UIPadding")
+sidePadding.PaddingTop = UDim.new(0, 4)
+sidePadding.PaddingLeft = UDim.new(0, 4)
+sidePadding.PaddingRight = UDim.new(0, 4)
+sidePadding.PaddingBottom = UDim.new(0, 8)
+sidePadding.Parent = sideScroll
+
+local versionLabel = makeLabel(
+    sidebar, "♛ FeastFruit\n    V4.16",
+    UDim2.new(1, -20, 0, 42),
+    UDim2.new(0, 12, 1, -48), 12, WHITE
+)
+
+local tabButtons = {}
+local pages = {}
+
+local function createTab(name, symbol)
+    local button = makeButton(
+        sideScroll,
+        symbol .. "   " .. name,
+        UDim2.new(),
+        UDim2.new(1, -4, 0, 46),
+        nil
+    )
+
+    button.TextXAlignment = Enum.TextXAlignment.Left
+    button.TextSize = menuWidth < 450 and 12 or 14
+    button.LayoutOrder = #tabButtons + 1
+
+    tabButtons[name] = button
+    return button
+end
+
+createTab("Home", "⌂")
+createTab("Farming", "⚒")
+createTab("ESP", "◎")
+createTab("Teleport", "➤")
+createTab("Settings", "⚙")
+
+for name in pairs(tabButtons) do
+    local page = makePage(content)
+    page.Visible = false
+    pages[name] = page
+end
+
+local currentTab = "Home"
+
+local function switchTab(name)
+    currentTab = name
+
+    for pageName, page in pairs(pages) do
+        page.Visible = pageName == name
+        page.CanvasPosition = Vector2.new(0, 0)
+    end
+
+    for buttonName, button in pairs(tabButtons) do
+        button.BackgroundColor3 =
+            buttonName == name and PURPLE_DARK or BUTTON
+    end
+end
+
+for name, button in pairs(tabButtons) do
+    button.MouseButton1Click:Connect(function()
+        switchTab(name)
+    end)
+end
+
+switchTab("Home")
+
+--==================================================
+-- HOME PAGE
+--==================================================
+
+local homeCard = makeCard(pages.Home, 170)
+
+makeLabel(
+    homeCard, "FEASTFRUIT SIMPLE",
+    UDim2.new(1, -28, 0, 35),
+    UDim2.fromOffset(16, 14), 20, PURPLE
+)
+
+local homeInfo = makeLabel(
+    homeCard,
+    "Chào mừng bạn đến với FeastFruit Simple!\n\n"
+    .. "• Auto Event\n"
+    .. "• Auto EXP\n"
+    .. "• Auto Eat / Auto Spin\n"
+    .. "• Player ESP / FeastFruit ESP / Orb ESP\n"
+    .. "• Teleport Player\n"
+    .. "• FPS + Pickup Monitor\n"
+    .. "• Anti-AFK",
+    UDim2.new(1, -28, 1, -60),
+    UDim2.fromOffset(16, 55), 13, MUTED
+)
+homeInfo.TextWrapped = true
+
+--==================================================
+-- FARM PAGE
+--==================================================
+
+local farmStatus = makeCard(pages.Farming, 115)
+
+local stateLabel = makeLabel(
+    farmStatus, "STATE: IDLE",
+    UDim2.new(1, -24, 0, 24),
+    UDim2.fromOffset(14, 10), 14, YELLOW
+)
+
+local bagLabel = makeLabel(
+    farmStatus, "BAG: --/10",
+    UDim2.new(1, -24, 0, 22),
+    UDim2.fromOffset(14, 42), 13, GREEN
+)
+
+local feastLabel = makeLabel(
+    farmStatus, "FEAST: --/10",
+    UDim2.new(1, -24, 0, 22),
+    UDim2.fromOffset(14, 70), 13, CYAN
+)
+
+local function createToggle(parent, name, getter, setter)
+    local button = makeButton(
+        parent,
+        name .. "   [TẮT]",
+        UDim2.new(),
+        UDim2.new(1, -4, 0, 44),
+        nil
+    )
+
+    local function update()
+        local enabled = getter()
+        button.Text = name .. (enabled and "   [BẬT]" or "   [TẮT]")
+        button.BackgroundColor3 = enabled and PURPLE_DARK or BUTTON
+    end
+
+    button.MouseButton1Click:Connect(function()
+        setter(not getter())
+        update()
+    end)
+
+    update()
+    return button
+end
+
+local farmToggleCard = makeCard(pages.Farming, 260)
+
+local farmLayout = Instance.new("UIListLayout")
+farmLayout.Padding = UDim.new(0, 8)
+farmLayout.Parent = farmToggleCard
+
+local farmPadding = Instance.new("UIPadding")
+farmPadding.PaddingTop = UDim.new(0, 10)
+farmPadding.PaddingLeft = UDim.new(0, 10)
+farmPadding.PaddingRight = UDim.new(0, 10)
+farmPadding.Parent = farmToggleCard
+
+createToggle(
+    farmToggleCard, "AUTO EVENT",
+    function() return AUTO_FARM end,
+    function(value)
+        AUTO_FARM = value
+        CYCLE_STATE = "IDLE"
+        stateStart = os.clock()
+        lastFruitTeleport = 0
+        if value then resetFruitCycle() end
+    end
+)
+
+createToggle(
+    farmToggleCard, "AUTO EXP",
+    function() return AUTO_EXP end,
+    function(value)
+        AUTO_EXP = value
+        lastOrbTeleport = 0
+    end
+)
+
+createToggle(
+    farmToggleCard, "AUTO EAT",
+    function() return AUTO_EAT end,
+    function(value)
+        AUTO_EAT = value
+    end
+)
+
+createToggle(
+    farmToggleCard, "AUTO SPIN",
+    function() return AUTO_SPIN end,
+    function(value)
+        AUTO_SPIN = value
+    end
+)
+
+local farmActions = makeCard(pages.Farming, 110)
+
+local bringButton = makeButton(
+    farmActions, "TP BRING FOOD",
+    UDim2.fromOffset(10, 10),
+    UDim2.new(0.48, -12, 0, 40),
+    function()
+        teleport(BRING_FOOD)
+    end
+)
+bringButton.BackgroundColor3 = PURPLE_DARK
+
+local nextFruitButton = makeButton(
+    farmActions, "TP NEXT FRUIT",
+    UDim2.new(0.5, 2, 0, 10),
+    UDim2.new(0.48, -12, 0, 40),
+    function()
+        refreshFruits()
+        local fruit = getNextFruit()
+        local pos = getPosition(fruit)
+        if pos then teleport(pos) end
+    end
+)
+nextFruitButton.BackgroundColor3 = ORANGE
+
+makeLabel(
+    farmActions, "Spin Delay: 2 giây",
+    UDim2.new(1, -20, 0, 25),
+    UDim2.fromOffset(12, 62), 12, MUTED
+)
+
+--==================================================
+-- ESP PAGE
+--==================================================
+
+local espCard = makeCard(pages.ESP, 300)
+
+makeLabel(
+    espCard, "◎  ESP",
+    UDim2.new(1, -24, 0, 35),
+    UDim2.fromOffset(16, 10), 21, PURPLE
+)
+
+makeLabel(
+    espCard, "Chọn loại ESP bạn muốn hiển thị",
+    UDim2.new(1, -24, 0, 24),
+    UDim2.fromOffset(16, 44), 12, MUTED
+)
+
+local espStatus = makeLabel(
+    espCard, "Đang tắt ESP",
+    UDim2.new(1, -24, 0, 22),
+    UDim2.fromOffset(16, 260), 12, MUTED
+)
+
+local espOptions = {
+    {name = "Người chơi", mode = "PLAYER"},
+    {name = "FeastFruit", mode = "FRUIT"},
+    {name = "Orb", mode = "ORB"}
+}
+
+local espButtons = {}
+
+local function clearESP()
+    for _, obj in ipairs(ESP_FOLDER:GetChildren()) do
+        obj:Destroy()
+    end
+end
+
+local function setESP(mode)
+    if ESP_MODE == mode then
+        ESP_MODE = "OFF"
+    else
+        ESP_MODE = mode
+    end
+
+    clearESP()
+
+    for _, data in ipairs(espOptions) do
+        local button = espButtons[data.mode]
+
+        if button then
+            local selected = ESP_MODE == data.mode
+            button.BackgroundColor3 = selected and PURPLE_DARK or BUTTON
+            button.Text = (selected and "✓  " or "○  ") .. data.name
+        end
+    end
+
+    espStatus.Text = ESP_MODE == "OFF"
+        and "Đang tắt ESP"
+        or "Đang bật: " .. ESP_MODE
+end
+
+for index, data in ipairs(espOptions) do
+    local button = makeButton(
+        espCard,
+        "○  " .. data.name,
+        UDim2.fromOffset(14, 82 + (index - 1) * 54),
+        UDim2.new(1, -28, 0, 44),
+        function()
+            setESP(data.mode)
+        end
+    )
+
+    espButtons[data.mode] = button
+end
+
+makeLabel(
+    espCard, "Chỉ hiển thị 1 loại ESP cùng lúc.",
+    UDim2.new(1, -24, 0, 22),
+    UDim2.fromOffset(16, 220), 11, MUTED
+)
+
+--==================================================
+-- ESP REAL SIZE V4.16
+--==================================================
+
+local function findAdornee(obj)
+    if not obj then return nil end
+
+    if obj:IsA("BasePart") then
+        return obj
+    end
+
+    if obj:IsA("Model") then
+        return obj:FindFirstChild("HumanoidRootPart")
+            or obj.PrimaryPart
+            or obj:FindFirstChildWhichIsA("BasePart", true)
+    end
+
+    return obj:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function getObjectBounds(obj, adornee)
+    if obj:IsA("BasePart") then
+        return obj.CFrame, obj.Size
+    end
+
+    if obj:IsA("Model") then
+        local ok, boxCF, boxSize = pcall(function()
+            return obj:GetBoundingBox()
+        end)
+
+        if ok and boxCF and boxSize then
+            return boxCF, boxSize
+        end
+    end
+
+    if adornee then
+        return adornee.CFrame, adornee.Size
+    end
+
+    return nil, nil
+end
+
+local function makeESPBox(obj, titleText, color)
+    if not obj or not obj.Parent then return end
+
+    local adornee = findAdornee(obj)
+    if not adornee then return end
+
+    local boxCF, boxSize = getObjectBounds(obj, adornee)
+    if not boxCF or not boxSize then return end
+
+    -- Khung 3D theo kích thước thật của mục tiêu
+    local box = Instance.new("BoxHandleAdornment")
+    box.Name = "ESP_3D_Box"
+    box.Adornee = adornee
+    box.AlwaysOnTop = true
+    box.ZIndex = 10
+    box.Transparency = 0.25
+    box.Color3 = color
+    box.Size = boxSize + Vector3.new(0.08, 0.08, 0.08)
+    box.CFrame = adornee.CFrame:ToObjectSpace(boxCF)
+    box.Parent = ESP_FOLDER
+
+    -- Nhãn nhỏ phía trên mục tiêu
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "ESP_Label"
+    billboard.Adornee = adornee
+    billboard.AlwaysOnTop = true
+    billboard.LightInfluence = 0
+    billboard.Size = UDim2.fromOffset(135, 22)
+    billboard.StudsOffset = Vector3.new(0, boxSize.Y / 2 + 0.45, 0)
+    billboard.Parent = ESP_FOLDER
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = titleText
+    label.TextColor3 = color
+    label.TextStrokeTransparency = 0
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = 12
+    label.TextScaled = false
+    label.Parent = billboard
+end
+
+local function updateESP()
+    clearESP()
+
+    if ESP_MODE == "OFF" then return end
+
+    local myRoot = getRoot()
+    if not myRoot then return end
+
+    if ESP_MODE == "PLAYER" then
+        for _, target in ipairs(Players:GetPlayers()) do
+            if target ~= player then
+                local character = target.Character
+                local root = getRoot(target)
+                local humanoid = character
+                    and character:FindFirstChildOfClass("Humanoid")
+
+                if character and root and humanoid and humanoid.Health > 0 then
+                    local distance = math.floor(
+                        (myRoot.Position - root.Position).Magnitude + 0.5
+                    )
+
+                    makeESPBox(
+                        character,
+                        target.DisplayName .. " (" .. distance .. "m)",
+                        PURPLE
+                    )
+                end
+            end
+        end
+
+    elseif ESP_MODE == "FRUIT" then
+        local folder = getFruitFolder()
+
+        if folder then
+            for _, obj in ipairs(folder:GetChildren()) do
+                if obj.Name == "FeastFruit" then
+                    makeESPBox(obj, "FeastFruit", YELLOW)
+                end
+            end
+        end
+
+    elseif ESP_MODE == "ORB" then
+        local folder = getOrbFolder()
+
+        if folder then
+            for _, obj in ipairs(folder:GetChildren()) do
+                makeESPBox(obj, "Orb", CYAN)
+            end
+        end
+    end
+end
+
+--==================================================
+-- TELEPORT PLAYER PAGE
+--==================================================
+
+local playerListCard = makeCard(pages.Teleport, 340)
+
+makeLabel(
+    playerListCard, "Danh sách người chơi",
+    UDim2.new(1, -20, 0, 30),
+    UDim2.fromOffset(12, 8), 16, WHITE
+)
+
+local selectedPlayer = nil
+local playerButtons = {}
+
+local playerList = Instance.new("ScrollingFrame")
+playerList.Size = UDim2.new(1, -20, 1, -95)
+playerList.Position = UDim2.fromOffset(10, 45)
+playerList.BackgroundColor3 = BG
+playerList.BorderSizePixel = 0
+playerList.ScrollBarThickness = 4
+playerList.ScrollBarImageColor3 = PURPLE
+playerList.ScrollingEnabled = true
+playerList.Active = true
+playerList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+playerList.CanvasSize = UDim2.new(0, 0, 0, 0)
+playerList.Parent = playerListCard
+makeCorner(playerList, 10)
+
+local playerLayout = Instance.new("UIListLayout")
+playerLayout.Padding = UDim.new(0, 5)
+playerLayout.Parent = playerList
+
+local playerPadding = Instance.new("UIPadding")
+playerPadding.PaddingTop = UDim.new(0, 6)
+playerPadding.PaddingLeft = UDim.new(0, 6)
+playerPadding.PaddingRight = UDim.new(0, 6)
+playerPadding.Parent = playerList
+
+local selectedLabel = makeLabel(
+    playerListCard, "Chưa chọn người chơi",
+    UDim2.new(1, -120, 0, 28),
+    UDim2.new(0, 12, 1, -40), 12, MUTED
+)
+
+local function clearPlayerButtons()
+    for _, button in ipairs(playerButtons) do
+        button:Destroy()
+    end
+
+    table.clear(playerButtons)
+end
+
+local function refreshPlayerList()
+    clearPlayerButtons()
+
+    for _, target in ipairs(Players:GetPlayers()) do
+        if target ~= player then
+            local button
+
+            button = makeButton(
+                playerList,
+                target.DisplayName .. "  @" .. target.Name,
+                UDim2.new(),
+                UDim2.new(1, -4, 0, 42),
+                function()
+                    selectedPlayer = target
+                    selectedLabel.Text = "Đã chọn: " .. target.DisplayName
+
+                    for _, otherButton in ipairs(playerButtons) do
+                        otherButton.BackgroundColor3 = BUTTON
+                    end
+
+                    button.BackgroundColor3 = PURPLE_DARK
+                end
+            )
+
+            button.TextXAlignment = Enum.TextXAlignment.Left
+            table.insert(playerButtons, button)
+        end
+    end
+end
+
+local refreshPlayersButton = makeButton(
+    playerListCard, "↻ Làm mới",
+    UDim2.new(1, -105, 1, -43),
+    UDim2.fromOffset(92, 30),
+    refreshPlayerList
+)
+refreshPlayersButton.BackgroundColor3 = PURPLE_DARK
+
+local teleportCard = makeCard(pages.Teleport, 125)
+
+makeLabel(
+    teleportCard, "TP PLAYER",
+    UDim2.new(1, -20, 0, 25),
+    UDim2.fromOffset(12, 8), 16, PURPLE
+)
+
+local teleportPlayerButton = makeButton(
+    teleportCard, "➤  TELEPORT ĐẾN NGƯỜI CHƠI",
+    UDim2.fromOffset(10, 42),
+    UDim2.new(1, -20, 0, 48),
+    function()
+        if not selectedPlayer or not selectedPlayer.Parent then
+            selectedLabel.Text = "Người chơi không còn trong server"
+            return
+        end
+
+        local targetRoot = getRoot(selectedPlayer)
+        local myRoot = getRoot()
+
+        if targetRoot and myRoot then
+            myRoot.CFrame = targetRoot.CFrame
+            selectedLabel.Text = "Đã TP đến: " .. selectedPlayer.DisplayName
+        else
+            selectedLabel.Text = "Không tìm thấy nhân vật"
+        end
+    end
+)
+teleportPlayerButton.BackgroundColor3 = PURPLE_DARK
+
+Players.PlayerAdded:Connect(function()
+    task.delay(1, refreshPlayerList)
+end)
+
+Players.PlayerRemoving:Connect(function(target)
+    if selectedPlayer == target then
+        selectedPlayer = nil
+        selectedLabel.Text = "Người chơi đã rời server"
+    end
+
+    task.delay(0.2, refreshPlayerList)
+end)
+
+refreshPlayerList()
+
+--==================================================
+-- SETTINGS PAGE
+--==================================================
+
+local settingsCard = makeCard(pages.Settings, 300)
+
+makeLabel(
+    settingsCard, "CÀI ĐẶT",
+    UDim2.new(1, -20, 0, 30),
+    UDim2.fromOffset(12, 10), 18, PURPLE
+)
+
+local monitorButton
+
+monitorButton = makeButton(
+    settingsCard, "FPS + PICKUP MONITOR  [TẮT]",
+    UDim2.fromOffset(10, 52),
+    UDim2.new(1, -20, 0, 42),
+    function()
+        MONITOR_ENABLED = not MONITOR_ENABLED
+
+        monitorButton.Text = "FPS + PICKUP MONITOR  "
+            .. (MONITOR_ENABLED and "[BẬT]" or "[TẮT]")
+
+        monitorButton.BackgroundColor3 =
+            MONITOR_ENABLED and PURPLE_DARK or BUTTON
+    end
+)
+
+local antiAfkButton
+
+antiAfkButton = makeButton(
+    settingsCard, "ANTI-AFK  [BẬT]",
+    UDim2.fromOffset(10, 102),
+    UDim2.new(1, -20, 0, 42),
+    function()
+        ANTI_AFK_ENABLED = not ANTI_AFK_ENABLED
+        lastAntiAfk = os.clock()
+
+        antiAfkButton.Text = "ANTI-AFK  "
+            .. (ANTI_AFK_ENABLED and "[BẬT]" or "[TẮT]")
+
+        antiAfkButton.BackgroundColor3 =
+            ANTI_AFK_ENABLED and PURPLE_DARK or BUTTON
+    end
+)
+antiAfkButton.BackgroundColor3 = PURPLE_DARK
+
+local antiAfkLabel = makeLabel(
+    settingsCard, "Anti-AFK: Đang khởi động...",
+    UDim2.new(1, -20, 0, 22),
+    UDim2.fromOffset(12, 152), 12, GREEN
+)
+
+local rejoinButton = makeButton(
+    settingsCard, "REJOIN SERVER",
+    UDim2.fromOffset(10, 184),
+    UDim2.new(1, -20, 0, 42),
+    function()
+        pcall(function()
+            TeleportService:Teleport(game.PlaceId, player)
+        end)
+    end
+)
+rejoinButton.BackgroundColor3 = ORANGE
+
+--==================================================
+-- AVATAR SETTINGS
+--==================================================
+
+local avatarCard = makeCard(pages.Settings, 190)
+
+makeLabel(
+    avatarCard, "AVATAR IMAGE ID",
+    UDim2.new(1, -20, 0, 25),
+    UDim2.fromOffset(12, 8), 15, PURPLE
+)
+
+local idBox = Instance.new("TextBox")
+idBox.Size = UDim2.new(1, -20, 0, 38)
+idBox.Position = UDim2.fromOffset(10, 42)
+idBox.BackgroundColor3 = BG
+idBox.TextColor3 = WHITE
+idBox.PlaceholderText = "Nhập ID ảnh..."
+idBox.Text = defaultAvatarID:gsub("rbxassetid://", "")
+idBox.Font = Enum.Font.Gotham
+idBox.TextSize = 13
+idBox.ClearTextOnFocus = false
+idBox.Parent = avatarCard
+makeCorner(idBox, 8)
+
+local avatarStatus = makeLabel(
+    avatarCard, "Chưa kiểm tra",
+    UDim2.new(1, -20, 0, 22),
+    UDim2.fromOffset(12, 85), 11, MUTED
+)
+
+local avatarButton
+
+local applyAvatarButton = makeButton(
+    avatarCard, "KIỂM TRA & ÁP DỤNG",
+    UDim2.fromOffset(10, 115),
+    UDim2.new(1, -20, 0, 40),
+    function()
+        local id = idBox.Text:gsub("%D", "")
+
+        if id == "" then
+            avatarStatus.Text = "ID không hợp lệ"
+            avatarStatus.TextColor3 = RED
+            return
+        end
+
+        local url = "rbxassetid://" .. id
+        avatarStatus.Text = "Đang kiểm tra..."
+        avatarStatus.TextColor3 = YELLOW
+
+        task.spawn(function()
+            local ok = pcall(function()
+                ContentProvider:PreloadAsync({url})
+            end)
+
+            if ok then
+                currentAvatarID = url
+                avatarStatus.Text = "Đã áp dụng ID"
+                avatarStatus.TextColor3 = GREEN
+
+                if avatarButton then
+                    avatarButton.Image = url
+                end
+            else
+                avatarStatus.Text = "Không tải được ảnh"
+                avatarStatus.TextColor3 = RED
+            end
+        end)
+    end
+)
+applyAvatarButton.BackgroundColor3 = PURPLE_DARK
+
+--==================================================
+-- AVATAR BUTTON
+--==================================================
+
+avatarButton = Instance.new("ImageButton")
+avatarButton.Name = "AvatarButton"
+avatarButton.Size = UDim2.fromOffset(62, 62)
+avatarButton.Position = UDim2.new(0, 18, 0.45, 0)
+avatarButton.BackgroundColor3 = PANEL
+avatarButton.BorderSizePixel = 0
+avatarButton.Image = currentAvatarID
+avatarButton.ScaleType = Enum.ScaleType.Crop
+avatarButton.Visible = false
+avatarButton.Active = true
+avatarButton.Parent = gui
+makeCorner(avatarButton, 100)
+makeStroke(avatarButton, PURPLE, 3)
+
+local savedMenuPosition = main.Position
+local minimized = false
+
+local function minimizeMenu()
+    if minimized then return end
+
+    savedMenuPosition = main.Position
+    main.Visible = false
+    avatarButton.Visible = true
+    minimized = true
+end
+
+local function restoreMenu()
+    if not minimized then return end
+
+    main.Position = savedMenuPosition
+    main.Visible = true
+    avatarButton.Visible = false
+    minimized = false
+end
+
+minimize.MouseButton1Click:Connect(minimizeMenu)
+avatarButton.MouseButton1Click:Connect(restoreMenu)
+
+-- Avatar drag
+local avatarDragging = false
+local avatarDragStart
+local avatarStartPosition
+
+avatarButton.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+
+        avatarDragging = true
+        avatarDragStart = input.Position
+        avatarStartPosition = avatarButton.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if avatarDragging
+        and (input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch) then
+
+        local delta = input.Position - avatarDragStart
+
+        avatarButton.Position = UDim2.new(
+            avatarStartPosition.X.Scale,
+            avatarStartPosition.X.Offset + delta.X,
+            avatarStartPosition.Y.Scale,
+            avatarStartPosition.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        avatarDragging = false
+    end
+end)
+
+--==================================================
+-- FPS MONITOR
+--==================================================
+
+local fpsValue = 0
+local fpsFrames = 0
+local fpsLastUpdate = os.clock()
+
+local eventSamples = {}
+local orbSamples = {}
+local eventTracking = {}
+local orbTracking = {}
+
+local function addSample(list, value)
+    table.insert(list, value)
+
+    while #list > 10 do
+        table.remove(list, 1)
+    end
+end
+
+local function getAverage(list)
+    if #list == 0 then return nil end
+
+    local total = 0
+
+    for _, value in ipairs(list) do
+        total += value
+    end
+
+    return total / #list
+end
+
+local function trackPickup(trackTable, obj)
+    if obj and not trackTable[obj] then
+        trackTable[obj] = os.clock()
+    end
+end
+
+local function updateTracking(trackTable, sampleList)
+    for obj, startTime in pairs(trackTable) do
+        local exists = false
+
+        pcall(function()
+            exists = obj:IsDescendantOf(workspace)
+        end)
+
+        if not exists then
+            local elapsed = os.clock() - startTime
+
+            if elapsed > 0 and elapsed < 60 then
+                addSample(sampleList, elapsed)
+            end
+
+            trackTable[obj] = nil
+        elseif os.clock() - startTime > 60 then
+            trackTable[obj] = nil
+        end
+    end
+end
+
+RunService.RenderStepped:Connect(function()
+    fpsFrames += 1
+
+    local now = os.clock()
+
+    if now - fpsLastUpdate >= 1 then
+        fpsValue = fpsFrames / (now - fpsLastUpdate)
+        fpsFrames = 0
+        fpsLastUpdate = now
+    end
+end)
 
 local monitorText = Instance.new("TextLabel")
 monitorText.Name = "PickupMonitor"
-monitorText.Size = UDim2.fromOffset(290, 66)
-monitorText.Position = UDim2.new(0, 12, 1, -155)
+monitorText.Size = UDim2.fromOffset(240, 65)
+monitorText.Position = UDim2.new(0, 12, 1, -110)
 monitorText.BackgroundTransparency = 1
-monitorText.BorderSizePixel = 0
 monitorText.TextColor3 = WHITE
 monitorText.Font = Enum.Font.GothamBold
 monitorText.TextSize = 13
 monitorText.TextXAlignment = Enum.TextXAlignment.Left
 monitorText.TextYAlignment = Enum.TextYAlignment.Top
-monitorText.TextWrapped = false
 monitorText.RichText = true
-monitorText.Rotation = 0
 monitorText.Visible = false
-monitorText.ZIndex = 50
+monitorText.ZIndex = 100
 monitorText.Parent = gui
 
-local function formatAverage(sampleList)
-    local avg = getAverage(sampleList)
-
-    if not avg then
-        return "--"
-    end
-
-    return string.format("%.2fs", avg)
+local function formatAverage(list)
+    local avg = getAverage(list)
+    return avg and string.format("%.2fs", avg) or "--"
 end
+
+--==================================================
+-- POLL DATA
+--==================================================
 
 task.spawn(function()
     while gui.Parent do
-        updatePickupTracking(eventTracking, eventSamples)
-        updatePickupTracking(orbTracking, orbSamples)
+        local value = readBagFood()
+
+        if value ~= nil then
+            cachedBag = value
+        end
+
+        task.wait(0.1)
+    end
+end)
+
+task.spawn(function()
+    while gui.Parent do
+        local value = readFeast()
+
+        if value ~= nil then
+            cachedFeast = value
+        end
+
+        task.wait(0.2)
+    end
+end)
+
+--==================================================
+-- ANTI AFK LOOP
+--==================================================
+
+task.spawn(function()
+    while gui.Parent do
+        if ANTI_AFK_ENABLED
+            and os.clock() - lastAntiAfk >= ANTI_AFK_DELAY then
+
+            antiAfkTick()
+            lastAntiAfk = os.clock()
+        end
+
+        antiAfkLabel.Text = "Anti-AFK: " .. antiAfkStatus
+        antiAfkLabel.TextColor3 =
+            ANTI_AFK_ENABLED and GREEN or RED
+
+        task.wait(0.5)
+    end
+end)
+
+--==================================================
+-- MONITOR LOOP
+--==================================================
+
+task.spawn(function()
+    while gui.Parent do
+        updateTracking(eventTracking, eventSamples)
+        updateTracking(orbTracking, orbSamples)
+
+        monitorText.Visible = MONITOR_ENABLED
 
         if MONITOR_ENABLED then
-            monitorText.Visible = true
-
             monitorText.Text =
                 '<font color="#55E889">FPS: '
                 .. tostring(math.floor(fpsValue + 0.5))
@@ -625,8 +1628,6 @@ task.spawn(function()
                 .. '<font color="#FFB45C">EVENT: '
                 .. formatAverage(eventSamples)
                 .. ' / 10</font>'
-        else
-            monitorText.Visible = false
         end
 
         task.wait(0.1)
@@ -634,670 +1635,38 @@ task.spawn(function()
 end)
 
 --==================================================
--- AVATAR BUTTON
---==================================================
-
-local avatarBtn = Instance.new("ImageButton")
-avatarBtn.Name = "AvatarButton"
-avatarBtn.Size = UDim2.fromOffset(60, 60)
-avatarBtn.Position = UDim2.new(0, 18, 0.10, 0)
-avatarBtn.BackgroundColor3 = PANEL
-avatarBtn.BorderSizePixel = 0
-avatarBtn.Visible = false
-avatarBtn.Active = true
-avatarBtn.Draggable = true
-avatarBtn.Image = currentAvatarID
-avatarBtn.ScaleType = Enum.ScaleType.Crop
-avatarBtn.Parent = gui
-
-Instance.new("UICorner", avatarBtn).CornerRadius = UDim.new(1, 0)
-
-local avatarStroke = Instance.new("UIStroke")
-avatarStroke.Color = PURPLE
-avatarStroke.Thickness = 2
-avatarStroke.Parent = avatarBtn
-
---==================================================
--- MAIN FRAME
---==================================================
-
-local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(420, 480)
-main.Position = UDim2.new(0, 18, 0.10, 0)
-main.BackgroundColor3 = BG
-main.BorderSizePixel = 0
-main.Active = true
-main.Draggable = false
-main.Parent = gui
-
-Instance.new("UICorner", main).CornerRadius = UDim.new(0, 16)
-
-local mainStroke = Instance.new("UIStroke")
-mainStroke.Color = PURPLE
-mainStroke.Thickness = 1.5
-mainStroke.Transparency = 0.3
-mainStroke.Parent = main
-
-local header = Instance.new("Frame")
-header.Size = UDim2.new(1, 0, 0, 44)
-header.BackgroundColor3 = PANEL
-header.BorderSizePixel = 0
-header.Active = true
-header.Parent = main
-
-Instance.new("UICorner", header).CornerRadius = UDim.new(0, 16)
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -60, 0, 24)
-title.Position = UDim2.fromOffset(12, 6)
-title.BackgroundTransparency = 1
-title.Text = "FEAST SIMPLE V4.14"
-title.TextColor3 = WHITE
-title.Font = Enum.Font.GothamBold
-title.TextSize = 14
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = header
-
---==================================================
--- KÉO MENU BẰNG THANH TIÊU ĐỀ
---==================================================
-
-local draggingMenu = false
-local dragStart = nil
-local startMenuPosition = nil
-
-header.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-
-        -- Không bắt đầu kéo nếu bấm vào vùng nút thu nhỏ
-        local touchX = input.Position.X
-        local minimizeStartX = header.AbsolutePosition.X + header.AbsoluteSize.X - 52
-
-        if touchX >= minimizeStartX then
-            return
-        end
-
-        draggingMenu = true
-        dragStart = input.Position
-        startMenuPosition = main.Position
-    end
-end)
-
-UserInputService.InputChanged:Connect(function(input)
-    if not draggingMenu then return end
-
-    if input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch then
-
-        if dragStart and startMenuPosition then
-            local delta = input.Position - dragStart
-
-            main.Position = UDim2.new(
-                startMenuPosition.X.Scale,
-                startMenuPosition.X.Offset + delta.X,
-                startMenuPosition.Y.Scale,
-                startMenuPosition.Y.Offset + delta.Y
-            )
-        end
-    end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-
-        draggingMenu = false
-        dragStart = nil
-        startMenuPosition = nil
-    end
-end)
-
-local minimize = Instance.new("TextButton")
-minimize.Size = UDim2.fromOffset(34, 34)
-minimize.Position = UDim2.new(1, -44, 0, 5)
-minimize.BackgroundColor3 = PURPLE
-minimize.Text = "−"
-minimize.TextColor3 = WHITE
-minimize.Font = Enum.Font.GothamBold
-minimize.TextSize = 20
-minimize.AutoButtonColor = false
-minimize.Parent = header
-
-Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 10)
-
-local body = Instance.new("Frame")
-body.Size = UDim2.new(1, 0, 1, -44)
-body.Position = UDim2.fromOffset(0, 44)
-body.BackgroundTransparency = 1
-body.ClipsDescendants = true
-body.Parent = main
-
-local sidebar = Instance.new("Frame")
-sidebar.Size = UDim2.fromOffset(120, 436)
-sidebar.BackgroundColor3 = CARD
-sidebar.BorderSizePixel = 0
-sidebar.Parent = body
-
-Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 12)
-
-local function makeTab(name, y, color)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.new(1, -20, 0, 36)
-    b.Position = UDim2.fromOffset(10, y)
-    b.BackgroundColor3 = color
-    b.Text = name
-    b.TextColor3 = WHITE
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 12
-    b.Parent = sidebar
-
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
-
-    return b
-end
-
-local tabHome = makeTab("Trang Chủ", 20, BUTTON)
-local tabFarm = makeTab("Farm Đồ", 70, PURPLE)
-local tabSettings = makeTab("Cài Đặt", 120, BUTTON)
-
---==================================================
--- SCROLLING CONTENT
---==================================================
-
-local contentFrame = Instance.new("ScrollingFrame")
-contentFrame.Name = "MenuScroll"
-contentFrame.Size = UDim2.new(1, -120, 1, 0)
-contentFrame.Position = UDim2.fromOffset(120, 0)
-contentFrame.BackgroundTransparency = 1
-contentFrame.BorderSizePixel = 0
-contentFrame.Active = true
-contentFrame.ScrollingEnabled = true
-contentFrame.ScrollingDirection = Enum.ScrollingDirection.Y
-contentFrame.ScrollBarThickness = 4
-contentFrame.ScrollBarImageColor3 = PURPLE
-contentFrame.CanvasSize = UDim2.new(0, 0, 0, 500)
-contentFrame.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
-contentFrame.Parent = body
-
---==================================================
--- TRANG CHỦ
---==================================================
-
-local pageHome = Instance.new("Frame")
-pageHome.Size = UDim2.new(1, -20, 0, 480)
-pageHome.Position = UDim2.fromOffset(10, 10)
-pageHome.BackgroundTransparency = 1
-pageHome.Visible = true
-pageHome.Parent = contentFrame
-
-local homeTitle = Instance.new("TextLabel")
-homeTitle.Size = UDim2.new(1, 0, 0, 30)
-homeTitle.BackgroundTransparency = 1
-homeTitle.Text = "GIỚI THIỆU"
-homeTitle.TextColor3 = CYAN
-homeTitle.Font = Enum.Font.GothamBold
-homeTitle.TextSize = 16
-homeTitle.TextXAlignment = Enum.TextXAlignment.Left
-homeTitle.Parent = pageHome
-
-local homeText = Instance.new("TextLabel")
-homeText.Size = UDim2.new(1, 0, 1, -40)
-homeText.Position = UDim2.fromOffset(0, 30)
-homeText.BackgroundTransparency = 1
-homeText.Text =
-    "Chào mừng bạn đến với FEAST FRUIT SIMPLE!\n\n"
-    .. "Các tính năng chính:\n"
-    .. "- AUTO EVENT: Tự động nhặt trái cây.\n"
-    .. "- AUTO EXP: Tự động nhặt ORB.\n"
-    .. "- Tự động Tele về Bring Food.\n"
-    .. "- Tự động Ăn (Eat).\n"
-    .. "- Tự động Quay (Spin).\n"
-    .. "- Chống AFK.\n"
-    .. "- FPS / Pickup Monitor.\n\n"
-    .. "Phiên bản: V4.14"
-
-homeText.TextColor3 = MUTED
-homeText.Font = Enum.Font.Gotham
-homeText.TextSize = 11
-homeText.TextWrapped = true
-homeText.TextYAlignment = Enum.TextYAlignment.Top
-homeText.TextXAlignment = Enum.TextXAlignment.Left
-homeText.Parent = pageHome
-
---==================================================
--- FARM ĐỒ
---==================================================
-
-local pageFarm = Instance.new("Frame")
-pageFarm.Size = UDim2.new(1, -20, 0, 480)
-pageFarm.Position = UDim2.fromOffset(10, 10)
-pageFarm.BackgroundTransparency = 1
-pageFarm.Visible = false
-pageFarm.Parent = contentFrame
-
-local stateLabel = Instance.new("TextLabel")
-stateLabel.Size = UDim2.new(1, 0, 0, 20)
-stateLabel.BackgroundTransparency = 1
-stateLabel.Text = "STATE: IDLE"
-stateLabel.TextColor3 = YELLOW
-stateLabel.Font = Enum.Font.GothamBold
-stateLabel.TextSize = 12
-stateLabel.TextXAlignment = Enum.TextXAlignment.Left
-stateLabel.Parent = pageFarm
-
-local bagLabel = Instance.new("TextLabel")
-bagLabel.Size = UDim2.new(1, 0, 0, 20)
-bagLabel.Position = UDim2.fromOffset(0, 24)
-bagLabel.BackgroundTransparency = 1
-bagLabel.Text = "BAG: --/10"
-bagLabel.TextColor3 = GREEN
-bagLabel.Font = Enum.Font.GothamBold
-bagLabel.TextSize = 12
-bagLabel.TextXAlignment = Enum.TextXAlignment.Left
-bagLabel.Parent = pageFarm
-
-local feastLabel = Instance.new("TextLabel")
-feastLabel.Size = UDim2.new(1, 0, 0, 20)
-feastLabel.Position = UDim2.fromOffset(0, 48)
-feastLabel.BackgroundTransparency = 1
-feastLabel.Text = "FEAST: --/10"
-feastLabel.TextColor3 = CYAN
-feastLabel.Font = Enum.Font.GothamBold
-feastLabel.TextSize = 12
-feastLabel.TextXAlignment = Enum.TextXAlignment.Left
-feastLabel.Parent = pageFarm
-
-local function makeButton(name, cb, color, parentFrame)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.new(1, 0, 0, 32)
-    b.BackgroundColor3 = color or BUTTON
-    b.BorderSizePixel = 0
-    b.Text = name
-    b.TextColor3 = WHITE
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 11
-    b.AutoButtonColor = false
-    b.Parent = parentFrame
-
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
-
-    if cb then
-        b.MouseButton1Click:Connect(cb)
-    end
-
-    return b
-end
-
-local function createToggle(name, getter, setter, yPos, parentFrame)
-    local b
-
-    local function update()
-        local enabled = getter()
-
-        b.Text = name .. "  |  " .. (enabled and "[BẬT]" or "[TẮT]")
-        b.BackgroundColor3 = enabled and GREEN or BUTTON
-        b.TextColor3 = enabled and BG or WHITE
-    end
-
-    b = makeButton(
-        name .. " | [TẮT]",
-        function()
-            setter(not getter())
-            update()
-        end,
-        nil,
-        parentFrame
-    )
-
-    b.Position = UDim2.fromOffset(0, yPos)
-
-    update()
-
-    return b
-end
-
-local toggleFarm = createToggle(
-    "AUTO EVENT",
-    function() return AUTO_FARM end,
-    function(v)
-        AUTO_FARM = v
-        CYCLE_STATE = "IDLE"
-        stateStart = os.clock()
-        lastFruitTeleport = 0
-
-        if v then
-            resetFruitCycle()
-        else
-            stateLabel.Text = "STATE: IDLE (0s)"
-        end
-    end,
-    80,
-    pageFarm
-)
-
-local toggleEat = createToggle(
-    "AUTO EAT",
-    function() return AUTO_EAT end,
-    function(v)
-        AUTO_EAT = v
-    end,
-    120,
-    pageFarm
-)
-
-local toggleSpin = createToggle(
-    "AUTO SPIN",
-    function() return AUTO_SPIN end,
-    function(v)
-        AUTO_SPIN = v
-    end,
-    160,
-    pageFarm
-)
-
-local toggleExp = createToggle(
-    "AUTO EXP",
-    function() return AUTO_EXP end,
-    function(v)
-        AUTO_EXP = v
-        lastOrbTeleport = 0
-    end,
-    200,
-    pageFarm
-)
-
-local btnTP = makeButton(
-    "TP BRING FOOD",
-    function()
-        teleport(BRING_FOOD)
-    end,
-    PURPLE,
-    pageFarm
-)
-
-btnTP.Position = UDim2.fromOffset(0, 240)
-
-local btnNext = makeButton(
-    "TP NEXT FRUIT",
-    function()
-        refreshFruits()
-
-        local fruit = getNextFruit()
-
-        if fruit then
-            local pos = getPosition(fruit)
-
-            if pos then
-                teleport(pos)
-                trackPickup(eventTracking, fruit)
-            end
-        end
-    end,
-    ORANGE,
-    pageFarm
-)
-
-btnNext.Position = UDim2.fromOffset(0, 280)
-
---==================================================
--- CÀI ĐẶT
---==================================================
-
-local pageSettings = Instance.new("Frame")
-pageSettings.Size = UDim2.new(1, -20, 0, 480)
-pageSettings.Position = UDim2.fromOffset(10, 10)
-pageSettings.BackgroundTransparency = 1
-pageSettings.Visible = false
-pageSettings.Parent = contentFrame
-
-local settingsTitle = Instance.new("TextLabel")
-settingsTitle.Size = UDim2.new(1, 0, 0, 24)
-settingsTitle.BackgroundTransparency = 1
-settingsTitle.Text = "CÀI ĐẶT"
-settingsTitle.TextColor3 = WHITE
-settingsTitle.Font = Enum.Font.GothamBold
-settingsTitle.TextSize = 14
-settingsTitle.TextXAlignment = Enum.TextXAlignment.Left
-settingsTitle.Parent = pageSettings
-
--- MONITOR BUTTON
-local toggleMonitor = createToggle(
-    "FPS + PICKUP MONITOR",
-    function()
-        return MONITOR_ENABLED
-    end,
-    function(v)
-        MONITOR_ENABLED = v
-        monitorText.Visible = v
-    end,
-    30,
-    pageSettings
-)
-
-local toggleAntiAfk = createToggle(
-    "ANTI-AFK",
-    function()
-        return ANTI_AFK_ENABLED
-    end,
-    function(v)
-        ANTI_AFK_ENABLED = v
-        lastAntiAfk = os.clock()
-    end,
-    70,
-    pageSettings
-)
-
-local antiAfkDisplay = Instance.new("TextLabel")
-antiAfkDisplay.Size = UDim2.new(1, 0, 0, 20)
-antiAfkDisplay.Position = UDim2.fromOffset(0, 110)
-antiAfkDisplay.BackgroundTransparency = 1
-antiAfkDisplay.Text = "Anti-AFK: Đang khởi động..."
-antiAfkDisplay.TextColor3 = GREEN
-antiAfkDisplay.Font = Enum.Font.GothamBold
-antiAfkDisplay.TextSize = 11
-antiAfkDisplay.TextXAlignment = Enum.TextXAlignment.Left
-antiAfkDisplay.Parent = pageSettings
-
---==================================================
--- REJOIN SERVER
---==================================================
-
-local rejoinBtn = makeButton(
-    "REJOIN SERVER",
-    function()
-        log("Rejoin V4.14: Starting...")
-
-        local ok, err = pcall(function()
-            TeleportService:Teleport(game.PlaceId, player)
-        end)
-
-        if ok then
-            log("Rejoin: Teleport requested")
-        else
-            log("Rejoin FAILED:", err)
-        end
-    end,
-    ORANGE,
-    pageSettings
-)
-
-rejoinBtn.Position = UDim2.fromOffset(0, 140)
-
-local avatarLabel = Instance.new("TextLabel")
-avatarLabel.Size = UDim2.new(1, 0, 0, 20)
-avatarLabel.Position = UDim2.fromOffset(0, 180)
-avatarLabel.BackgroundTransparency = 1
-avatarLabel.Text = "Nhập ID ảnh (Avatar):"
-avatarLabel.TextColor3 = MUTED
-avatarLabel.Font = Enum.Font.Gotham
-avatarLabel.TextSize = 10
-avatarLabel.TextXAlignment = Enum.TextXAlignment.Left
-avatarLabel.Parent = pageSettings
-
-local idBox = Instance.new("TextBox")
-idBox.Size = UDim2.new(1, 0, 0, 34)
-idBox.Position = UDim2.fromOffset(0, 205)
-idBox.BackgroundColor3 = BG
-idBox.TextColor3 = WHITE
-idBox.Font = Enum.Font.Gotham
-idBox.TextSize = 12
-idBox.PlaceholderText = "Nhập ID mới..."
-idBox.Text = defaultAvatarID:gsub("rbxassetid://", "")
-idBox.ClearTextOnFocus = false
-idBox.Parent = pageSettings
-
-Instance.new("UICorner", idBox).CornerRadius = UDim.new(0, 8)
-
-local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, 0, 0, 20)
-statusLabel.Position = UDim2.fromOffset(0, 245)
-statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "Chưa kiểm tra"
-statusLabel.TextColor3 = MUTED
-statusLabel.Font = Enum.Font.Gotham
-statusLabel.TextSize = 10
-statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-statusLabel.Parent = pageSettings
-
-local applyBtn = makeButton(
-    "KIỂM TRA & ÁP DỤNG",
-    nil,
-    PURPLE,
-    pageSettings
-)
-
-applyBtn.Position = UDim2.fromOffset(0, 270)
-
-local function checkAndApplyImage()
-    local rawId = idBox.Text:gsub("%D", "")
-
-    if rawId == "" then
-        statusLabel.Text = "LỖI: ID rỗng"
-        statusLabel.TextColor3 = RED
-        return
-    end
-
-    statusLabel.Text = "Đang kiểm tra ảnh..."
-    statusLabel.TextColor3 = YELLOW
-
-    local assetUrl = "rbxassetid://" .. rawId
-
-    task.spawn(function()
-        local success = pcall(function()
-            ContentProvider:PreloadAsync({avatarBtn})
-
-            currentAvatarID = assetUrl
-            avatarBtn.Image = currentAvatarID
-
-            task.wait(0.5)
-
-            ContentProvider:PreloadAsync({avatarBtn})
-        end)
-
-        if success then
-            task.wait(0.5)
-
-            if avatarBtn.Image == assetUrl then
-                statusLabel.Text = "Ảnh hợp lệ (đã duyệt)"
-                statusLabel.TextColor3 = GREEN
-                idBox.Text = rawId
-            end
-        else
-            statusLabel.Text = "Ảnh chưa duyệt hoặc lỗi"
-            statusLabel.TextColor3 = RED
-
-            currentAvatarID = defaultAvatarID
-            avatarBtn.Image = currentAvatarID
-        end
-    end)
-end
-
-applyBtn.MouseButton1Click:Connect(checkAndApplyImage)
-
---==================================================
--- CHUYỂN TAB
---==================================================
-
-local function switchTab(page)
-    pageHome.Visible = (page == "home")
-    pageFarm.Visible = (page == "farm")
-    pageSettings.Visible = (page == "settings")
-
-    -- Đưa nội dung về đầu khi đổi tab
-    contentFrame.CanvasPosition = Vector2.new(0, 0)
-
-    tabHome.BackgroundColor3 = (page == "home") and PURPLE or BUTTON
-    tabFarm.BackgroundColor3 = (page == "farm") and PURPLE or BUTTON
-    tabSettings.BackgroundColor3 = (page == "settings") and PURPLE or BUTTON
-end
-
-tabHome.MouseButton1Click:Connect(function()
-    switchTab("home")
-end)
-
-tabFarm.MouseButton1Click:Connect(function()
-    switchTab("farm")
-end)
-
-tabSettings.MouseButton1Click:Connect(function()
-    switchTab("settings")
-end)
-
---==================================================
--- MINIMIZE
---==================================================
-
-local minimized = false
-
-local function toggleMinimize()
-    minimized = not minimized
-
-    if minimized then
-        local mainPos = main.Position
-
-        main.Visible = false
-
-        avatarBtn.Position = mainPos
-        avatarBtn.Visible = true
-    else
-        local avatarPos = avatarBtn.Position
-
-        avatarBtn.Visible = false
-
-        main.Position = avatarPos
-        main.Visible = true
-    end
-end
-
-minimize.MouseButton1Click:Connect(toggleMinimize)
-avatarBtn.MouseButton1Click:Connect(toggleMinimize)
-
---==================================================
--- POLL BAG / FEAST
+-- ESP LOOP
 --==================================================
 
 task.spawn(function()
     while gui.Parent do
-        local b = readBagFood()
+        if ESP_MODE ~= "OFF"
+            and os.clock() - lastESPRefresh >= ESP_REFRESH then
 
-        if b ~= nil then
-            cachedBag = b
+            updateESP()
+            lastESPRefresh = os.clock()
         end
 
         task.wait(0.1)
     end
 end)
 
+--==================================================
+-- COUNTER LOOP
+--==================================================
+
 task.spawn(function()
     while gui.Parent do
-        local f = readFeast()
-
-        if f ~= nil then
-            cachedFeast = f
+        if cachedBag ~= nil then
+            bagLabel.Text = "BAG: " .. cachedBag .. "/10"
+            bagLabel.TextColor3 = cachedBag >= 10 and GREEN or WHITE
         end
 
-        task.wait(0.2)
+        if cachedFeast ~= nil then
+            feastLabel.Text = "FEAST: " .. cachedFeast .. "/10"
+        end
+
+        task.wait(0.5)
     end
 end)
 
@@ -1310,10 +1679,10 @@ task.spawn(function()
         if AUTO_EAT and os.clock() - lastEat >= EAT_DELAY then
             for _, prompt in ipairs(workspace:GetDescendants()) do
                 if prompt:IsA("ProximityPrompt") then
-                    local a = (prompt.ActionText or ""):lower()
-                    local o = (prompt.ObjectText or ""):lower()
+                    local action = (prompt.ActionText or ""):lower()
+                    local object = (prompt.ObjectText or ""):lower()
 
-                    if a == "eat" and o:find("feast") then
+                    if action == "eat" and object:find("feast") then
                         if activatePrompt(prompt) then
                             lastEat = os.clock()
                             break
@@ -1336,7 +1705,9 @@ task.spawn(function()
         if AUTO_SPIN and os.clock() - lastSpin >= SPIN_DELAY then
             local spin = getSpinButton()
 
-            if spin and spin:IsA("GuiButton") and spin.Visible and spin.Active then
+            if spin and spin:IsA("GuiButton")
+                and spin.Visible and spin.Active then
+
                 if typeof(firesignal) == "function" then
                     local ok = pcall(function()
                         firesignal(spin.Activated)
@@ -1354,7 +1725,7 @@ task.spawn(function()
 end)
 
 --==================================================
--- AUTO EXP LOOP | 0.01s
+-- AUTO EXP
 --==================================================
 
 task.spawn(function()
@@ -1373,46 +1744,6 @@ task.spawn(function()
 end)
 
 --==================================================
--- HIỂN THỊ ANTI-AFK
---==================================================
-
-task.spawn(function()
-    while gui.Parent do
-        if ANTI_AFK_ENABLED then
-            antiAfkDisplay.Text = "Anti-AFK: " .. antiAfkStatus
-
-            antiAfkDisplay.TextColor3 =
-                (antiAfkStatus == "Đã bấm") and GREEN
-                or (antiAfkStatus == "Bị chặn (Xoay Cam)" and ORANGE or MUTED)
-        else
-            antiAfkDisplay.Text = "Anti-AFK: Đã Tắt"
-            antiAfkDisplay.TextColor3 = RED
-        end
-
-        task.wait(0.5)
-    end
-end)
-
---==================================================
--- COUNTER
---==================================================
-
-task.spawn(function()
-    while gui.Parent do
-        if cachedBag ~= nil then
-            bagLabel.Text = "BAG: " .. cachedBag .. "/10"
-            bagLabel.TextColor3 = cachedBag >= 10 and GREEN or WHITE
-        end
-
-        if cachedFeast ~= nil then
-            feastLabel.Text = "FEAST: " .. cachedFeast .. "/10"
-        end
-
-        task.wait(0.5)
-    end
-end)
-
---==================================================
 -- AUTO EVENT CYCLE
 --==================================================
 
@@ -1426,14 +1757,12 @@ task.spawn(function()
                 CYCLE_STATE = "COLLECT"
                 stateStart = now
                 lastFruitTeleport = 0
-
                 resetFruitCycle()
 
             elseif CYCLE_STATE == "COLLECT" then
                 stateLabel.Text = string.format(
                     "STATE: COLLECT (%.1f/%.1fs)",
-                    elapsed,
-                    COLLECT_TIME
+                    elapsed, COLLECT_TIME
                 )
 
                 if elapsed >= COLLECT_TIME then
@@ -1444,15 +1773,12 @@ task.spawn(function()
                     refreshFruits()
 
                     local fruit = getNextFruit()
+                    local pos = getPosition(fruit)
 
-                    if fruit then
-                        local pos = getPosition(fruit)
-
-                        if pos then
-                            teleport(pos)
-                            trackPickup(eventTracking, fruit)
-                            lastFruitTeleport = now
-                        end
+                    if pos then
+                        teleport(pos)
+                        trackPickup(eventTracking, fruit)
+                        lastFruitTeleport = now
                     end
                 end
 
@@ -1466,7 +1792,6 @@ task.spawn(function()
 
                 if elapsed >= WAIT_AFTER then
                     teleport(BRING_FOOD)
-
                     CYCLE_STATE = "BRING"
                     stateStart = now
                 end
@@ -1474,15 +1799,13 @@ task.spawn(function()
             elseif CYCLE_STATE == "BRING" then
                 stateLabel.Text = string.format(
                     "STATE: BRING (%.1f/%.1fs)",
-                    elapsed,
-                    WAIT_BRING
+                    elapsed, WAIT_BRING
                 )
 
                 if elapsed >= WAIT_BRING then
                     CYCLE_STATE = "IDLE"
                     stateStart = now
                     lastFruitTeleport = 0
-
                     resetFruitCycle()
                 end
             end
@@ -1500,10 +1823,14 @@ task.spawn(function()
     end
 end)
 
+--==================================================
+-- CHARACTER RESPAWN
+--==================================================
+
 player.CharacterAdded:Connect(function()
     task.wait(1)
-
     resetFruitCycle()
+    clearESP()
 
     if AUTO_FARM then
         CYCLE_STATE = "IDLE"
@@ -1511,4 +1838,4 @@ player.CharacterAdded:Connect(function()
     end
 end)
 
-log("SIMPLE V4.14 READY — DRAG MENU + SCROLL + MONITOR")
+log("FEASTFRUIT SIMPLE V4.16 READY")

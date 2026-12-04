@@ -1,3 +1,11 @@
+--==================================================
+-- FEASTFRUIT HUB V14.12.6 BLACK CHILL - STABILITY FIX
+-- TRAIT AUTO SELECT + OUTLINE ESP + MOBILE UI
+--==================================================
+-- Base: V14.12.5 BLACK CHILL + TRAIT AUTO SELECT
+-- Fixes: music scope, cached world scans, trait retry state, safe cleanup
+--==================================================
+
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
 local PlayerGui = player:WaitForChild("PlayerGui")
@@ -10,13 +18,14 @@ local RunService = game:GetService("RunService")
 local BRING_FOOD = Vector3.new(443.25, 5.20, 97.34)
 local DEFAULT_AVATAR_ID = "rbxassetid://89808666754400"
 local currentAvatarID = DEFAULT_AVATAR_ID
+local musicSound = nil
 local AUTO_FARM, AUTO_EXP, AUTO_EAT, AUTO_SPIN = false, false, false, false
 local ANTI_AFK_ENABLED, MONITOR_ENABLED = true, false
 local COLLECT_TIME, FRUIT_DELAY = 6, 0.5
 local WAIT_AFTER, WAIT_BRING = 1, 12
 local EAT_DELAY, SPIN_DELAY = 0.6, 3
 local ANTI_AFK_DELAY, ORB_DELAY = 30, 0.06
-local ESP_REFRESH, PROMPT_REFRESH = 0.6, 2.5
+local ESP_REFRESH, PROMPT_REFRESH = 1.25, 2.5
 local CYCLE_STATE, stateStart = "IDLE", os.clock()
 local lastFruitTeleport, lastEat, lastSpin = 0, 0, 0
 local lastAntiAfk, lastOrbTeleport = os.clock(), 0
@@ -61,7 +70,7 @@ local ESP_FOLDER = Instance.new("Folder")
 ESP_FOLDER.Name = ESP_FOLDER_NAME
 ESP_FOLDER.Parent = workspace
 local function log(...)
-    print("[FEASTFRUIT V14.12.5]", ...)
+    print("[FEASTFRUIT V14.12.6]", ...)
 end
 local function getRoot(plr)
     plr = plr or player
@@ -241,21 +250,17 @@ local function scanFruits()
         end
     end
 end
-local function refreshFruits()
-    local known = {}
-    for _, obj in ipairs(fruitQueue) do known[obj] = true end
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj.Name == "FeastFruit"
-            and (obj:IsA("BasePart") or obj:IsA("Model"))
-            and not known[obj] then
-            table.insert(fruitQueue, obj)
-            known[obj] = true
-        end
+local function refreshFruits(force)
+    local now = os.clock()
+    if force or now - fruitFolderCacheTime >= 5 then
+        scanFruits()
+        fruitFolderCacheTime = now
     end
     for i = #fruitQueue, 1, -1 do
         local obj = fruitQueue[i]
         if not obj or not obj:IsDescendantOf(workspace) then
             table.remove(fruitQueue, i)
+            visitedFruits[obj] = nil
         end
     end
 end
@@ -286,9 +291,10 @@ local function resetFruitCycle()
     table.clear(fruitQueue)
     lastFruit = nil
     scanFruits()
+    fruitFolderCacheTime = os.clock()
 end
 local function refreshOrbCache(force)
-    if not force and os.clock() - orbCacheTime < 1.2 then
+    if not force and os.clock() - orbCacheTime < 5 then
         return orbCache
     end
     orbCacheTime = os.clock()
@@ -426,9 +432,9 @@ header.BorderSizePixel = 0
 header.Active = true
 header.Parent = main
 makeCorner(header, 16)
-makeLabel(header, "♛", UDim2.fromOffset(55, 55), UDim2.fromOffset(18, 8), 42, WHITE)
-makeLabel(header, "FEASTFRUIT HUB V14.12.5", UDim2.new(1, -170, 0, 34), UDim2.fromOffset(78, 10), menuWidth < 450 and 15 or 21, WHITE)
-makeLabel(header, "BLACK CHILL • Good Vibes Only", UDim2.new(1, -170, 0, 22), UDim2.fromOffset(80, 43), 10, MUTED)
+makeLabel(header, "â™›", UDim2.fromOffset(55, 55), UDim2.fromOffset(18, 8), 42, WHITE)
+makeLabel(header, "FEASTFRUIT HUB V14.12.6", UDim2.new(1, -170, 0, 34), UDim2.fromOffset(78, 10), menuWidth < 450 and 15 or 21, WHITE)
+makeLabel(header, "BLACK CHILL â€¢ Good Vibes Only", UDim2.new(1, -170, 0, 22), UDim2.fromOffset(80, 43), 10, MUTED)
 local searchBox = Instance.new("TextBox")
 searchBox.Name = "FunctionSearch"
 searchBox.Size = UDim2.new(0, math.clamp(menuWidth * 0.22, 88, 190), 0, 38)
@@ -438,7 +444,7 @@ searchBox.BackgroundColor3 = BUTTON
 searchBox.BackgroundTransparency = 0.08
 searchBox.BorderSizePixel = 0
 searchBox.Text = ""
-searchBox.PlaceholderText = "⌕  Search"
+searchBox.PlaceholderText = "âŒ•  Search"
 searchBox.PlaceholderColor3 = MUTED
 searchBox.TextColor3 = WHITE
 searchBox.Font = Enum.Font.Gotham
@@ -447,10 +453,10 @@ searchBox.ClearTextOnFocus = false
 searchBox.Parent = header
 makeCorner(searchBox, 12)
 makeStroke(searchBox, Color3.fromRGB(65,65,67), 1)
-local minimize = makeButton(header, "−", UDim2.new(1, -105, 0, 14),
+local minimize = makeButton(header, "âˆ’", UDim2.new(1, -105, 0, 14),
     UDim2.fromOffset(40, 42), nil)
 minimize.TextSize = 25
-local closeBtn = makeButton(header, "×", UDim2.new(1, -55, 0, 14),
+local closeBtn = makeButton(header, "Ă—", UDim2.new(1, -55, 0, 14),
     UDim2.fromOffset(40, 42), function()
         if musicSound then pcall(function() musicSound:Stop() end) end
         gui:Destroy()
@@ -512,7 +518,7 @@ profileAvatar.Parent = sidebar
 makeCorner(profileAvatar, 100)
 makeStroke(profileAvatar, Color3.fromRGB(125,125,128), 1.5)
 makeLabel(sidebar, "bekendzggg", UDim2.new(1, -78, 0, 25), UDim2.fromOffset(76, 15), 13, WHITE)
-makeLabel(sidebar, "V14.12.5 • BLACK CHILL", UDim2.new(1, -78, 0, 20), UDim2.fromOffset(76, 39), 9, MUTED)
+makeLabel(sidebar, "V14.12.6 â€¢ BLACK CHILL", UDim2.new(1, -78, 0, 20), UDim2.fromOffset(76, 39), 9, MUTED)
 local sideScroll = Instance.new("ScrollingFrame")
 sideScroll.Name = "SidebarScroll"
 sideScroll.Size = UDim2.new(1, -8, 1, -108)
@@ -540,7 +546,7 @@ sidePadding.PaddingLeft = UDim.new(0, 4)
 sidePadding.PaddingRight = UDim.new(0, 4)
 sidePadding.PaddingBottom = UDim.new(0, 8)
 sidePadding.Parent = sideScroll
-makeLabel(sidebar, "●  FEASTFRUIT HUB\n    © V14.12",
+makeLabel(sidebar, "â—  FEASTFRUIT HUB\n    Â© V14.12.6",
     UDim2.new(1, -20, 0, 42), UDim2.new(0, 12, 1, -48), 10, MUTED)
 local tabButtons, pages = {}, {}
 local tabCount = 0
@@ -554,9 +560,9 @@ local function createTab(name, symbol)
     tabButtons[name] = b
 end
 for _, tab in ipairs({
-    {"Home", "⌂"}, {"Farming", "✦"}, {"ESP", "◎"},
-    {"Teleport", "➤"}, {"Traits", "✧"}, {"Settings", "⚙"},
-    {"Music Player", "♫"}, {"About", "ⓘ"}
+    {"Home", "âŒ‚"}, {"Farming", "âœ¦"}, {"ESP", "â—"},
+    {"Teleport", "â¤"}, {"Traits", "âœ§"}, {"Settings", "â™"},
+    {"Music Player", "â™«"}, {"About", "â“˜"}
 }) do
     createTab(tab[1], tab[2])
 end
@@ -607,13 +613,13 @@ for name, b in pairs(tabButtons) do
 end
 switchTab("Home")
 local homeCard = makeCard(pages.Home, 190)
-makeLabel(homeCard, "FEASTFRUIT HUB V14.12.5",
+makeLabel(homeCard, "FEASTFRUIT HUB V14.12.6",
     UDim2.new(1, -28, 0, 35), UDim2.fromOffset(16, 14), 20, WHITE)
 local homeInfo = makeLabel(homeCard,
-    "BLACK CHILL • Monochrome Interface\n\n" ..
-    "• Auto Event / Auto EXP\n• Auto Eat / Auto Spin / Anti-AFK\n" ..
-    "• Player / FeastFruit / Orb Outline ESP\n" ..
-    "• Teleport Player • Music Player\n• Trait Auto Select • Pickup Monitor\n• Return to Menu",
+    "BLACK CHILL â€¢ Monochrome Interface\n\n" ..
+    "â€¢ Auto Event / Auto EXP\nâ€¢ Auto Eat / Auto Spin / Anti-AFK\n" ..
+    "â€¢ Player / FeastFruit / Orb Outline ESP\n" ..
+    "â€¢ Teleport Player â€¢ Music Player\nâ€¢ Trait Auto Select â€¢ Pickup Monitor\nâ€¢ Return to Menu",
     UDim2.new(1, -28, 1, -60), UDim2.fromOffset(16, 55), 13, MUTED)
 homeInfo.TextWrapped = true
 local farmStatus = makeCard(pages.Farming, 115)
@@ -675,7 +681,7 @@ nextFruitButton.BackgroundColor3 = ORANGE
 makeLabel(farmActions, "Auto Spin Delay: 3 seconds",
     UDim2.new(1, -20, 0, 25), UDim2.fromOffset(12, 62), 12, MUTED)
 local espCard = makeCard(pages.ESP, 300)
-makeLabel(espCard, "◎  ESP",
+makeLabel(espCard, "â—  ESP",
     UDim2.new(1, -24, 0, 35), UDim2.fromOffset(16, 10), 21, PURPLE)
 makeLabel(espCard, "Select an ESP type to display",
     UDim2.new(1, -24, 0, 24), UDim2.fromOffset(16, 44), 12, MUTED)
@@ -747,10 +753,10 @@ local function addESP(obj, title, color)
     espEntries[obj] = {box = box, label = labelGui}
 end
 local function collectFruitTargets()
+    refreshFruits()
     local found = {}
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj.Name == "FeastFruit"
-            and (obj:IsA("BasePart") or obj:IsA("Model")) then
+    for _, obj in ipairs(fruitQueue) do
+        if obj and obj.Parent and obj:IsDescendantOf(workspace) then
             table.insert(found, obj)
         end
     end
@@ -758,9 +764,8 @@ local function collectFruitTargets()
 end
 local function collectOrbTargets()
     local found = {}
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("BasePart")
-            and string.find(string.lower(obj.Name), "orb", 1, true) then
+    for _, obj in ipairs(refreshOrbCache()) do
+        if obj and obj.Parent and obj:IsDescendantOf(workspace) then
             table.insert(found, obj)
         end
     end
@@ -815,22 +820,22 @@ local function setESP(mode)
         if b then
             local selected = ESP_MODE == data.mode
             b.BackgroundColor3 = selected and PURPLE_DARK or BUTTON
-            b.Text = (selected and "✓  " or "○  ") .. data.name
+            b.Text = (selected and "âœ“  " or "â—‹  ") .. data.name
         end
     end
     espStatus.Text = ESP_MODE == "OFF" and "ESP is off"
         or ("Active: " .. ESP_MODE)
 end
 for i, data in ipairs(espOptions) do
-    espButtons[data.mode] = makeButton(espCard, "○  " .. data.name,
+    espButtons[data.mode] = makeButton(espCard, "â—‹  " .. data.name,
         UDim2.fromOffset(14, 82 + (i - 1) * 54),
         UDim2.new(1, -28, 0, 44),
         function() setESP(data.mode) end)
 end
-makeLabel(espCard, "Real-size outline only • No fill",
+makeLabel(espCard, "Real-size outline only â€¢ No fill",
     UDim2.new(1, -24, 0, 22), UDim2.fromOffset(16, 220), 11, MUTED)
 local playerListCard = makeCard(pages.Teleport, 340)
-makeLabel(playerListCard, "Player list • Press TP to teleport",
+makeLabel(playerListCard, "Player list â€¢ Press TP to teleport",
     UDim2.new(1, -20, 0, 30), UDim2.fromOffset(12, 8), 14, WHITE)
 local playerButtons = {}
 local playerList = Instance.new("ScrollingFrame")
@@ -904,7 +909,7 @@ local function refreshPlayerList()
         playerListStatus.Text = #playerButtons .. " player(s) found"
     end
 end
-makeButton(playerListCard, "↻ Refresh",
+makeButton(playerListCard, "â†» Refresh",
     UDim2.new(1, -105, 1, -43), UDim2.fromOffset(92, 30),
     refreshPlayerList).BackgroundColor3 = PURPLE_DARK
 Players.PlayerAdded:Connect(function() task.delay(1, refreshPlayerList) end)
@@ -941,7 +946,7 @@ local menuBusy = false
 local menuStatus = makeLabel(settingsCard, "Return to menu: Ready",
     UDim2.new(1, -20, 0, 22), UDim2.fromOffset(12, 228), 12, MUTED)
 local menuControllerButton
-menuControllerButton = makeButton(settingsCard, "RETURN TO MENU  (WAIT 3 SECONDS → PLAY)",
+menuControllerButton = makeButton(settingsCard, "RETURN TO MENU  (WAIT 3 SECONDS â†’ PLAY)",
     UDim2.fromOffset(10, 184), UDim2.new(1, -20, 0, 40),
     function()
         if menuBusy then return end
@@ -954,7 +959,7 @@ menuControllerButton = makeButton(settingsCard, "RETURN TO MENU  (WAIT 3 SECONDS
             local function finish(message, color)
                 menuStatus.Text = message
                 menuStatus.TextColor3 = color or MUTED
-                menuControllerButton.Text = "RETURN TO MENU  (WAIT 3 SECONDS → PLAY)"
+                menuControllerButton.Text = "RETURN TO MENU  (WAIT 3 SECONDS â†’ PLAY)"
                 menuControllerButton.BackgroundColor3 = PURPLE_DARK
                 menuBusy = false
             end
@@ -980,7 +985,7 @@ menuControllerButton = makeButton(settingsCard, "RETURN TO MENU  (WAIT 3 SECONDS
                     return
                 end
             end
-            menuStatus.Text = "Menu activated — waiting 3 seconds..."
+            menuStatus.Text = "Menu activated â€” waiting 3 seconds..."
             menuStatus.TextColor3 = YELLOW
             task.wait(3)
             titleScreen = PlayerGui:FindFirstChild("TitleScreen")
@@ -1012,7 +1017,7 @@ menuControllerButton = makeButton(settingsCard, "RETURN TO MENU  (WAIT 3 SECONDS
                 return
             end
             task.wait(0.25)
-            finish("PLAY activated — returning to game", GREEN)
+            finish("PLAY activated â€” returning to game", GREEN)
         end)
     end)
 menuControllerButton.BackgroundColor3 = PURPLE_DARK
@@ -1037,12 +1042,12 @@ local traitLastSignature = nil
 local traitDropdownOpen = nil
 
 local traitCard = makeCard(pages.Traits, 520)
-makeLabel(traitCard, "✧  AUTO SELECT PHÙ HIỆU",
+makeLabel(traitCard, "âœ§  AUTO SELECT PHĂ™ HIá»†U",
     UDim2.new(1, -24, 0, 34), UDim2.fromOffset(14, 10), 18, WHITE)
-makeLabel(traitCard, "Chọn độ hiếm trước, sau đó chọn tên phù hiệu",
+makeLabel(traitCard, "Chá»n Ä‘á»™ hiáº¿m trÆ°á»›c, sau Ä‘Ă³ chá»n tĂªn phĂ¹ hiá»‡u",
     UDim2.new(1, -24, 0, 22), UDim2.fromOffset(14, 43), 11, MUTED)
 
-local rarityDrop = makeButton(traitCard, "CHỌN LOẠI: CHƯA CHỌN  ▼",
+local rarityDrop = makeButton(traitCard, "CHá»ŒN LOáº I: CHÆ¯A CHá»ŒN  â–¼",
     UDim2.fromOffset(12, 76), UDim2.new(1, -24, 0, 42), nil)
 rarityDrop.TextXAlignment = Enum.TextXAlignment.Left
 local rarityList = Instance.new("Frame")
@@ -1064,7 +1069,7 @@ rarityPadding.PaddingLeft = UDim.new(0, 5)
 rarityPadding.PaddingRight = UDim.new(0, 5)
 rarityPadding.Parent = rarityList
 
-local traitDrop = makeButton(traitCard, "CHỌN PHÙ HIỆU: CHỌN ĐỘ HIẾM TRƯỚC  ▼",
+local traitDrop = makeButton(traitCard, "CHá»ŒN PHĂ™ HIá»†U: CHá»ŒN Äá»˜ HIáº¾M TRÆ¯á»C  â–¼",
     UDim2.fromOffset(12, 128), UDim2.new(1, -24, 0, 42), nil)
 traitDrop.TextXAlignment = Enum.TextXAlignment.Left
 traitDrop.BackgroundColor3 = Color3.fromRGB(45, 48, 52)
@@ -1094,15 +1099,15 @@ traitListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function
     traitList.CanvasSize = UDim2.new(0, 0, 0, traitListLayout.AbsoluteContentSize.Y + 12)
 end)
 
-local traitAutoButton = makeButton(traitCard, "AUTO SELECT PHÙ HIỆU  [OFF]",
+local traitAutoButton = makeButton(traitCard, "AUTO SELECT PHĂ™ HIá»†U  [OFF]",
     UDim2.fromOffset(12, 224), UDim2.new(1, -24, 0, 44), nil)
 local traitStatus = makeLabel(traitCard,
-    "Trạng thái: Chưa bật | Chưa chọn độ hiếm và phù hiệu",
+    "Tráº¡ng thĂ¡i: ChÆ°a báº­t | ChÆ°a chá»n Ä‘á»™ hiáº¿m vĂ  phĂ¹ hiá»‡u",
     UDim2.new(1, -24, 0, 58), UDim2.fromOffset(14, 278), 11, MUTED)
 traitStatus.TextWrapped = true
 traitStatus.TextYAlignment = Enum.TextYAlignment.Top
 local traitInfo = makeLabel(traitCard,
-    "Khi không có thẻ khớp: tự về Menu → đợi 3 giây → đợi thêm 0,5 giây → PLAY.",
+    "Khi khĂ´ng cĂ³ tháº» khá»›p: tá»± vá» Menu â†’ Ä‘á»£i 3 giĂ¢y â†’ Ä‘á»£i thĂªm 0,5 giĂ¢y â†’ PLAY.",
     UDim2.new(1, -24, 0, 48), UDim2.fromOffset(14, 344), 10, MUTED)
 traitInfo.TextWrapped = true
 traitInfo.TextYAlignment = Enum.TextYAlignment.Top
@@ -1129,8 +1134,8 @@ local function positionTraitControls()
 end
 
 local function refreshTraitSelectionText()
-    rarityDrop.Text = "CHỌN LOẠI: " .. (selectedTraitRarity or "CHƯA CHỌN") .. "  " .. (rarityList.Visible and "▲" or "▼")
-    traitDrop.Text = "CHỌN PHÙ HIỆU: " .. (selectedTraitName or "CHƯA CHỌN") .. "  " .. (traitList.Visible and "▲" or "▼")
+    rarityDrop.Text = "CHá»ŒN LOáº I: " .. (selectedTraitRarity or "CHÆ¯A CHá»ŒN") .. "  " .. (rarityList.Visible and "â–²" or "â–¼")
+    traitDrop.Text = "CHá»ŒN PHĂ™ HIá»†U: " .. (selectedTraitName or "CHÆ¯A CHá»ŒN") .. "  " .. (traitList.Visible and "â–²" or "â–¼")
     traitDrop.BackgroundColor3 = selectedTraitRarity and BUTTON or Color3.fromRGB(45, 48, 52)
 end
 
@@ -1143,7 +1148,7 @@ local function buildTraitNameList()
             selectedTraitName = name
             closeTraitDropdowns()
             refreshTraitSelectionText()
-            traitStatus.Text = "Đã chọn: " .. selectedTraitRarity .. " | " .. selectedTraitName .. "\nBấm AUTO SELECT để bắt đầu."
+            traitStatus.Text = "ÄĂ£ chá»n: " .. selectedTraitRarity .. " | " .. selectedTraitName .. "\nBáº¥m AUTO SELECT Ä‘á»ƒ báº¯t Ä‘áº§u."
             traitStatus.TextColor3 = GREEN
             positionTraitControls()
         end)
@@ -1159,7 +1164,7 @@ for index, rarity in ipairs(TRAIT_RARITIES) do
         closeTraitDropdowns()
         refreshTraitSelectionText()
         buildTraitNameList()
-        traitStatus.Text = "Đã chọn độ hiếm: " .. rarity .. "\nTiếp theo chọn tên phù hiệu."
+        traitStatus.Text = "ÄĂ£ chá»n Ä‘á»™ hiáº¿m: " .. rarity .. "\nTiáº¿p theo chá»n tĂªn phĂ¹ hiá»‡u."
         traitStatus.TextColor3 = GREEN
         positionTraitControls()
     end)
@@ -1181,7 +1186,7 @@ end)
 
 traitDrop.MouseButton1Click:Connect(function()
     if not selectedTraitRarity then
-        traitStatus.Text = "Hãy chọn độ hiếm trước."
+        traitStatus.Text = "HĂ£y chá»n Ä‘á»™ hiáº¿m trÆ°á»›c."
         traitStatus.TextColor3 = YELLOW
         return
     end
@@ -1256,23 +1261,23 @@ local function autoReturnToMenuAndPlay(previousSignature)
     menuBusy = true
     menuControllerButton.Text = "AUTO RETURNING..."
     menuControllerButton.BackgroundColor3 = ORANGE
-    menuStatus.Text = "Không thấy phù hiệu — đang về Menu..."
+    menuStatus.Text = "KhĂ´ng tháº¥y phĂ¹ hiá»‡u â€” Ä‘ang vá» Menu..."
     menuStatus.TextColor3 = YELLOW
     traitAutoBusy = true
     task.spawn(function()
         local function finish(ok, message)
             menuStatus.Text = message
             menuStatus.TextColor3 = ok and GREEN or RED
-            menuControllerButton.Text = "RETURN TO MENU  (WAIT 3 SECONDS → PLAY)"
+            menuControllerButton.Text = "RETURN TO MENU  (WAIT 3 SECONDS â†’ PLAY)"
             menuControllerButton.BackgroundColor3 = PURPLE_DARK
             menuBusy = false
             if not ok then
-                traitStatus.Text = "Auto Select dừng: " .. message
+                traitStatus.Text = "Auto Select dá»«ng: " .. message
                 traitStatus.TextColor3 = RED
                 traitAutoBusy = false
                 return
             end
-            traitStatus.Text = "Đã bấm PLAY — đang chờ thẻ mới..."
+            traitStatus.Text = "ÄĂ£ báº¥m PLAY â€” Ä‘ang chá» tháº» má»›i..."
             traitStatus.TextColor3 = YELLOW
             local started = os.clock()
             local changed = false
@@ -1289,10 +1294,10 @@ local function autoReturnToMenuAndPlay(previousSignature)
                 end
             end
             if changed then
-                traitStatus.Text = "Đã có bộ thẻ mới — đang kiểm tra..."
+                traitStatus.Text = "ÄĂ£ cĂ³ bá»™ tháº» má»›i â€” Ä‘ang kiá»ƒm tra..."
                 traitStatus.TextColor3 = GREEN
             else
-                traitStatus.Text = "Đã PLAY nhưng thẻ chưa đổi — đang chờ bộ thẻ mới."
+                traitStatus.Text = "ÄĂ£ PLAY nhÆ°ng tháº» chÆ°a Ä‘á»•i â€” Ä‘ang chá» bá»™ tháº» má»›i."
                 traitStatus.TextColor3 = YELLOW
             end
             traitAutoBusy = false
@@ -1305,27 +1310,27 @@ local function autoReturnToMenuAndPlay(previousSignature)
             local menuButton = hud and hud:FindFirstChild("Menu")
                 and hud.Menu:FindFirstChild("TitleButton")
             if not menuButton or not menuButton:IsA("GuiButton") then
-                finish(false, "Không tìm thấy HUD.Menu.TitleButton")
+                finish(false, "KhĂ´ng tĂ¬m tháº¥y HUD.Menu.TitleButton")
                 return
             end
             local env = (getgenv and getgenv()) or _G
             if type(env.firesignal) ~= "function" then
-                finish(false, "Executor không hỗ trợ firesignal")
+                finish(false, "Executor khĂ´ng há»— trá»£ firesignal")
                 return
             end
             local ok = pcall(env.firesignal, menuButton.Activated)
             if not ok then
-                finish(false, "Không bấm được Menu")
+                finish(false, "KhĂ´ng báº¥m Ä‘Æ°á»£c Menu")
                 return
             end
         end
 
-        traitStatus.Text = "Đã mở Menu — chờ 3 giây..."
+        traitStatus.Text = "ÄĂ£ má»Ÿ Menu â€” chá» 3 giĂ¢y..."
         traitStatus.TextColor3 = YELLOW
         task.wait(3)
         titleScreen = PlayerGui:FindFirstChild("TitleScreen")
         if not titleScreen or titleScreen.Enabled ~= true then
-            finish(false, "Menu không mở được")
+            finish(false, "Menu khĂ´ng má»Ÿ Ä‘Æ°á»£c")
             return
         end
 
@@ -1338,22 +1343,33 @@ local function autoReturnToMenuAndPlay(previousSignature)
             end
         end
         task.wait(0.5)
+        playButton = nil
+        titleScreen = PlayerGui:FindFirstChild("TitleScreen")
+        if titleScreen and titleScreen.Enabled then
+            for _, obj in ipairs(titleScreen:GetDescendants()) do
+                if obj:IsA("TextButton") and string.upper(obj.Text) == "PLAY"
+                    and obj.Visible and obj.Active then
+                    playButton = obj
+                    break
+                end
+            end
+        end
         if not playButton then
-            finish(false, "Không tìm thấy nút PLAY")
+            finish(false, "KhĂ´ng tĂ¬m tháº¥y nĂºt PLAY")
             return
         end
         local env = (getgenv and getgenv()) or _G
         if type(env.firesignal) ~= "function" then
-            finish(false, "Executor không hỗ trợ firesignal")
+            finish(false, "Executor khĂ´ng há»— trá»£ firesignal")
             return
         end
         local ok = pcall(env.firesignal, playButton.Activated)
         if not ok then
-            finish(false, "Không bấm được PLAY")
+            finish(false, "KhĂ´ng báº¥m Ä‘Æ°á»£c PLAY")
             return
         end
         task.wait(0.25)
-        finish(true, "PLAY đã được kích hoạt")
+        finish(true, "PLAY Ä‘Ă£ Ä‘Æ°á»£c kĂ­ch hoáº¡t")
     end)
     return true
 end
@@ -1362,22 +1378,22 @@ traitAutoButton.MouseButton1Click:Connect(function()
     if traitAutoBusy then return end
     if traitAutoEnabled then
         traitAutoEnabled = false
-        traitAutoButton.Text = "AUTO SELECT PHÙ HIỆU  [OFF]"
+        traitAutoButton.Text = "AUTO SELECT PHĂ™ HIá»†U  [OFF]"
         traitAutoButton.BackgroundColor3 = BUTTON
-        traitStatus.Text = "Auto Select đã tắt."
+        traitStatus.Text = "Auto Select Ä‘Ă£ táº¯t."
         traitStatus.TextColor3 = MUTED
         return
     end
     if not selectedTraitRarity or not selectedTraitName then
-        traitStatus.Text = "Hãy chọn độ hiếm và tên phù hiệu trước."
+        traitStatus.Text = "HĂ£y chá»n Ä‘á»™ hiáº¿m vĂ  tĂªn phĂ¹ hiá»‡u trÆ°á»›c."
         traitStatus.TextColor3 = YELLOW
         return
     end
     traitAutoEnabled = true
     traitLastSignature = nil
-    traitAutoButton.Text = "AUTO SELECT PHÙ HIỆU  [ON]"
+    traitAutoButton.Text = "AUTO SELECT PHĂ™ HIá»†U  [ON]"
     traitAutoButton.BackgroundColor3 = PURPLE_DARK
-    traitStatus.Text = "Đang tìm: " .. selectedTraitRarity .. " | " .. selectedTraitName
+    traitStatus.Text = "Äang tĂ¬m: " .. selectedTraitRarity .. " | " .. selectedTraitName
     traitStatus.TextColor3 = GREEN
 end)
 
@@ -1391,38 +1407,38 @@ task.spawn(function()
         end
         local cards, signature = getTraitCards()
         if not signature or signature == "" then
-            traitStatus.Text = "Đang chờ bảng phù hiệu..."
+            traitStatus.Text = "Äang chá» báº£ng phĂ¹ hiá»‡u..."
             traitStatus.TextColor3 = MUTED
             continue
         end
         if signature == traitLastSignature then
             continue
         end
-        traitLastSignature = signature
         local match = findSelectedTrait(cards)
         if match then
             traitAutoBusy = true
-            traitStatus.Text = "Đã tìm thấy Card" .. match.Index .. " | " .. match.Rarity .. " | " .. match.Trait .. " — đang chọn..."
+            traitStatus.Text = "ÄĂ£ tĂ¬m tháº¥y Card" .. match.Index .. " | " .. match.Rarity .. " | " .. match.Trait .. " â€” Ä‘ang chá»n..."
             traitStatus.TextColor3 = GREEN
             local env = (getgenv and getgenv()) or _G
-            if type(env.firesignal) == "function" then
-                local ok = pcall(env.firesignal, match.Hit.Activated)
-                if ok then
-                    task.wait(0.35)
-                    traitStatus.Text = "Đã gửi thao tác chọn Card" .. match.Index .. " | " .. match.Trait
-                    traitStatus.TextColor3 = GREEN
-                else
-                    traitStatus.Text = "Không gửi được sự kiện chọn thẻ."
-                    traitStatus.TextColor3 = RED
-                end
+            local sent = false
+            if type(env.firesignal) == "function" and match.Hit and match.Hit.Parent then
+                sent = pcall(env.firesignal, match.Hit.Activated)
+            end
+            if sent then
+                traitLastSignature = signature
+                task.wait(0.35)
+                traitStatus.Text = "ÄĂ£ gá»­i thao tĂ¡c chá»n Card" .. match.Index .. " | " .. match.Trait
+                traitStatus.TextColor3 = GREEN
             else
-                traitStatus.Text = "Executor không hỗ trợ firesignal."
+                traitLastSignature = nil
+                traitStatus.Text = "KhĂ´ng gá»­i Ä‘Æ°á»£c sá»± kiá»‡n chá»n tháº» â€” sáº½ thá»­ láº¡i."
                 traitStatus.TextColor3 = RED
             end
             task.wait(0.8)
             traitAutoBusy = false
         else
-            traitStatus.Text = "Không có " .. selectedTraitRarity .. " | " .. selectedTraitName .. " — tự về Menu..."
+            traitLastSignature = signature
+            traitStatus.Text = "KhĂ´ng cĂ³ " .. selectedTraitRarity .. " | " .. selectedTraitName .. " â€” tá»± vá» Menu..."
             traitStatus.TextColor3 = YELLOW
             autoReturnToMenuAndPlay(signature)
         end
@@ -1436,7 +1452,7 @@ local rejoinButton = makeButton(settingsCard, "REJOIN SERVER",
     end)
 rejoinButton.BackgroundColor3 = ORANGE
 local musicCard = makeCard(pages["Music Player"], 260)
-makeLabel(musicCard, "♫  MUSIC PLAYER", UDim2.new(1, -24, 0, 32), UDim2.fromOffset(14, 10), 19, WHITE)
+makeLabel(musicCard, "â™«  MUSIC PLAYER", UDim2.new(1, -24, 0, 32), UDim2.fromOffset(14, 10), 19, WHITE)
 makeLabel(musicCard, "Enter a Roblox Sound ID, then press PLAY", UDim2.new(1, -24, 0, 22), UDim2.fromOffset(14, 43), 11, MUTED)
 local soundIdBox = Instance.new("TextBox")
 soundIdBox.Size = UDim2.new(1, -28, 0, 42)
@@ -1453,7 +1469,7 @@ soundIdBox.Parent = musicCard
 makeCorner(soundIdBox, 9)
 makeStroke(soundIdBox, Color3.fromRGB(65,65,67), 1)
 local musicStatus = makeLabel(musicCard, "No music playing", UDim2.new(1, -28, 0, 22), UDim2.fromOffset(14, 124), 11, MUTED)
-local musicSound = SoundService:FindFirstChild("FeastFruitHubMusic")
+musicSound = SoundService:FindFirstChild("FeastFruitHubMusic")
 if not musicSound then
     musicSound = Instance.new("Sound")
     musicSound.Name = "FeastFruitHubMusic"
@@ -1488,12 +1504,12 @@ local stopMusicButton = makeButton(musicCard, "STOP", UDim2.new(0.69, -2, 0, 158
 end)
 local aboutCard = makeCard(pages.About, 245)
 makeLabel(aboutCard, "FEASTFRUIT HUB", UDim2.new(1, -28, 0, 38), UDim2.fromOffset(16, 14), 23, WHITE)
-makeLabel(aboutCard, "V14.12.5  •  BLACK CHILL", UDim2.new(1, -28, 0, 25), UDim2.fromOffset(16, 54), 13, MUTED)
+makeLabel(aboutCard, "V14.12.6  â€¢  BLACK CHILL", UDim2.new(1, -28, 0, 25), UDim2.fromOffset(16, 54), 13, MUTED)
 local aboutText = makeLabel(aboutCard,
     "Welcome, bekendzggg!\n\n" ..
     "Thank you for using FEASTFRUIT HUB.\n" ..
     "The BLACK CHILL interface features a clean monochrome design optimized for mobile.\n\n" ..
-    "• Navigation Sidebar\n• Outline ESP\n• Player Teleport\n• Music Player\n• Pickup Monitor",
+    "â€¢ Navigation Sidebar\nâ€¢ Outline ESP\nâ€¢ Player Teleport\nâ€¢ Music Player\nâ€¢ Pickup Monitor",
     UDim2.new(1, -32, 1, -95), UDim2.fromOffset(16, 88), 13, MUTED)
 aboutText.TextWrapped = true
 aboutText.TextYAlignment = Enum.TextYAlignment.Top
@@ -1734,7 +1750,10 @@ player.CharacterAdded:Connect(function()
     end
 end)
 gui.Destroying:Connect(function()
+    traitAutoEnabled = false
+    menuBusy = false
     pcall(clearESP)
+    if musicSound then pcall(function() musicSound:Stop() end) end
     if ESP_FOLDER and ESP_FOLDER.Parent then ESP_FOLDER:Destroy() end
 end)
 main.Visible = false
@@ -1829,7 +1848,7 @@ local progressText = Instance.new("TextLabel")
 progressText.Size = UDim2.new(1, 0, 0, 22)
 progressText.Position = UDim2.new(0, 0, 0.72, 0)
 progressText.BackgroundTransparency = 1
-progressText.Text = "LOADING • BLACK CHILL"
+progressText.Text = "LOADING â€¢ BLACK CHILL"
 progressText.TextColor3 = MUTED
 progressText.Font = Enum.Font.Gotham
 progressText.TextSize = 10
@@ -1843,4 +1862,4 @@ task.delay(3, function()
         main.Visible = true
     end
 end)
-log("FEASTFRUIT HUB V14.12.5 BLACK CHILL + TRAIT AUTO SELECT READY")
+log("FEASTFRUIT HUB V14.12.6 BLACK CHILL + TRAIT AUTO SELECT READY")

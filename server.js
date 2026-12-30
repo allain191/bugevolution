@@ -134,4 +134,24 @@ app.get("/icon.png", (req, res) => {
   res.send(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
 });
 
+const QUEUE_FILE = path.join(__dirname, "queue.json");
+function loadQueue(){ try{ return JSON.parse(fs.readFileSync(QUEUE_FILE, "utf8")); }catch(e){ return []; } }
+function saveQueue(q){ fs.writeFileSync(QUEUE_FILE, JSON.stringify(q, null, 2)); }
+app.post("/push", (req, res) => {
+  const token = req.headers["x-token"] || req.query.token || "";
+  if(token !== SEND_TOKEN) return res.status(401).json({ ok: false, error: "unauthorized" });
+  const { title = "UgPhone", body = "Có thông báo mới", url = "" } = req.body || {};
+  const q = loadQueue();
+  q.push({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 8), title, body, url, time: new Date().toISOString() });
+  if(q.length > 100) q.shift();
+  saveQueue(q);
+  res.json({ ok: true, queued: q.length });
+});
+app.get("/pending", (req, res) => {
+  const token = req.headers["x-token"] || req.query.token || "";
+  if(token !== SEND_TOKEN) return res.status(401).json({ ok: false, error: "unauthorized" });
+  const q = loadQueue();
+  saveQueue([]);
+  res.json({ ok: true, items: q });
+});
 app.listen(PORT, () => console.log("🚀 UgPhone Notice server chạy port", PORT));

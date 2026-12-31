@@ -9,42 +9,41 @@ app.use(express.json({ limit: "2mb" }));
 const PORT = process.env.PORT || 10000;
 const SEND_TOKEN = process.env.SEND_TOKEN || "ugphone-secret-2026";
 const SUBS_FILE = path.join(__dirname, "subs.json");
+const QUEUE_FILE = path.join(__dirname, "queue.json");
 
+/* ==== VAPID ==== */
 let vapidPublic = process.env.VAPID_PUBLIC;
 let vapidPrivate = process.env.VAPID_PRIVATE;
-
 if(!vapidPublic || !vapidPrivate){
   const keys = webpush.generateVAPIDKeys();
   vapidPublic = keys.publicKey;
   vapidPrivate = keys.privateKey;
-  console.log("⚠ Chưa có VAPID trong env — sinh tạm:");
-  console.log("VAPID_PUBLIC=" + vapidPublic);
-  console.log("VAPID_PRIVATE=" + vapidPrivate);
+  console.log("⚠ Chưa có VAPID trong env — sinh tạm");
 }
 webpush.setVapidDetails("mailto:admin@example.com", vapidPublic, vapidPrivate);
 
-function loadSubs(){
-  try{ return JSON.parse(fs.readFileSync(SUBS_FILE, "utf8")); }
-  catch(e){ return []; }
-}
+/* ==== STORAGE HELPERS ==== */
+function loadSubs(){ try{ return JSON.parse(fs.readFileSync(SUBS_FILE, "utf8")); }catch(e){ return []; } }
 function saveSubs(s){ fs.writeFileSync(SUBS_FILE, JSON.stringify(s, null, 2)); }
+function loadQueue(){ try{ return JSON.parse(fs.readFileSync(QUEUE_FILE, "utf8")); }catch(e){ return []; } }
+function saveQueue(q){ fs.writeFileSync(QUEUE_FILE, JSON.stringify(q, null, 2)); }
 
+/* ==== ROUTES ==== */
 app.get("/", (req, res) => {
-  res.json({ ok: true, service: "ugphone-notice", endpoints: ["/vapid-public","/subscribe","/unsubscribe","/health","/send","/ui"] });
+  res.json({ ok: true, service: "ugphone-notice" });
 });
 
-app.get("/vapid-public", (req, res) => {
-  res.json({ publicKey: vapidPublic });
+app.get("/health", (req, res) => {
+  res.json({ ok: true, subs: loadSubs().length, queued: loadQueue().length, time: new Date().toISOString() });
 });
+
+app.get("/vapid-public", (req, res) => res.json({ publicKey: vapidPublic }));
 
 app.post("/subscribe", (req, res) => {
   const sub = req.body;
   if(!sub || !sub.endpoint || !sub.keys) return res.status(400).json({ ok: false, error: "invalid" });
   const subs = loadSubs();
-  if(!subs.find(x => x.endpoint === sub.endpoint)){
-    subs.push(sub);
-    saveSubs(subs);
-  }
+  if(!subs.find(x => x.endpoint === sub.endpoint)){ subs.push(sub); saveSubs(subs); }
   res.json({ ok: true, count: subs.length });
 });
 
@@ -56,14 +55,10 @@ app.post("/unsubscribe", (req, res) => {
   res.json({ ok: true, count: subs.length });
 });
 
-app.get("/health", (req, res) => {
-  res.json({ ok: true, subs: loadSubs().length, time: new Date().toISOString() });
-});
-
+/* ==== /send (web push) ==== */
 app.post("/send", async (req, res) => {
   const token = req.headers["x-token"] || req.query.token || "";
   if(token !== SEND_TOKEN) return res.status(401).json({ ok: false, error: "unauthorized" });
-
   const { title = "UgPhone", body = "Có thông báo mới", url = "/" } = req.body || {};
   const payload = JSON.stringify({ title, body, url });
   const subs = loadSubs();
@@ -72,12 +67,9 @@ app.post("/send", async (req, res) => {
   let sent = 0, failed = 0;
   const alive = [];
   for(const sub of subs){
-    try{
-      await webpush.sendNotification(sub, payload);
-      sent++; alive.push(sub);
-    } catch(e){
+    try{ await webpush.sendNotification(sub, payload); sent++; alive.push(sub); }
+    catch(e){
       failed++;
-      console.log("push fail:", e.statusCode || e.message);
       if(!(e.statusCode === 404 || e.statusCode === 410)) alive.push(sub);
     }
   }
@@ -85,6 +77,27 @@ app.post("/send", async (req, res) => {
   res.json({ ok: true, sent, failed, total_subs: alive.length });
 });
 
+/* ==== /push + /pending (Termux queue) ==== */
+app.post("/push", (req, res) => {
+  const token = req.headers["x-token"] || req.query.token || "";
+  if(token !== SEND_TOKEN) return res.status(401).json({ ok: false, error: "unauthorized" });
+  const { title = "UgPhone", body = "Có thông báo mới", url = "" } = req.body || {};
+  const q = loadQueue();
+  q.push({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 8), title, body, url, time: new Date().toISOString() });
+  if(q.length > 100) q.shift();
+  saveQueue(q);
+  res.json({ ok: true, queued: q.length });
+});
+
+app.get("/pending", (req, res) => {
+  const token = req.headers["x-token"] || req.query.token || "";
+  if(token !== SEND_TOKEN) return res.status(401).json({ ok: false, error: "unauthorized" });
+  const q = loadQueue();
+  saveQueue([]);
+  res.json({ ok: true, items: q });
+});
+
+/* ==== /ui PWA ==== */
 app.get("/ui", (req, res) => {
   res.send(`<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -108,15 +121,7 @@ init();
 });
 
 app.get("/manifest.json", (req, res) => {
-  res.json({
-    name: "UgPhone Notice",
-    short_name: "UgNotice",
-    start_url: "/ui",
-    display: "standalone",
-    background_color: "#0b0f14",
-    theme_color: "#0f1218",
-    icons: [{ src: "/icon.png", sizes: "192x192", type: "image/png" }]
-  });
+  res.json({ name: "UgPhone Notice", short_name: "UgNotice", start_url: "/ui", display: "standalone", background_color: "#0b0f14", theme_color: "#0f1218", icons: [{ src: "/icon.png", sizes: "192x192", type: "image/png" }] });
 });
 
 app.get("/sw.js", (req, res) => {
@@ -134,24 +139,118 @@ app.get("/icon.png", (req, res) => {
   res.send(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
 });
 
-const QUEUE_FILE = path.join(__dirname, "queue.json");
-function loadQueue(){ try{ return JSON.parse(fs.readFileSync(QUEUE_FILE, "utf8")); }catch(e){ return []; } }
-function saveQueue(q){ fs.writeFileSync(QUEUE_FILE, JSON.stringify(q, null, 2)); }
-app.post("/push", (req, res) => {
-  const token = req.headers["x-token"] || req.query.token || "";
-  if(token !== SEND_TOKEN) return res.status(401).json({ ok: false, error: "unauthorized" });
-  const { title = "UgPhone", body = "Có thông báo mới", url = "" } = req.body || {};
+/* ================================================================
+   KINGDEV WATCHER — check UGPhone mỗi 30s, chỉ báo khi trạng thái đổi
+   ================================================================ */
+const KINGDEV_API_KEY = process.env.KINGDEV_API_KEY || "";
+const KINGDEV_INTERVAL = parseInt(process.env.KINGDEV_CHECK_INTERVAL || "30", 10);
+const KINGDEV_ONLY_ID = process.env.KINGDEV_ONLY_ID || "";
+const KINGDEV_STATE_FILE = path.join(__dirname, "kingdev_state.json");
+
+function loadKdState(){
+  try{ return JSON.parse(fs.readFileSync(KINGDEV_STATE_FILE, "utf8")); }
+  catch(e){ return { sig: "", time: 0, lastNotifyTime: 0 }; }
+}
+function saveKdState(s){ fs.writeFileSync(KINGDEV_STATE_FILE, JSON.stringify(s, null, 2)); }
+
+function kdNotify(title, body){
   const q = loadQueue();
-  q.push({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 8), title, body, url, time: new Date().toISOString() });
+  q.push({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 8), title, body, url: "", time: new Date().toISOString() });
   if(q.length > 100) q.shift();
   saveQueue(q);
-  res.json({ ok: true, queued: q.length });
-});
-app.get("/pending", (req, res) => {
-  const token = req.headers["x-token"] || req.query.token || "";
-  if(token !== SEND_TOKEN) return res.status(401).json({ ok: false, error: "unauthorized" });
-  const q = loadQueue();
-  saveQueue([]);
-  res.json({ ok: true, items: q });
-});
+  console.log("[KD-NOTIFY]", title, "—", body);
+}
+
+async function checkKingDevOnce(){
+  if(!KINGDEV_API_KEY) return;
+  let resp;
+  try{
+    const url = `https://kingdev.shop/api/products.php?api_key=${encodeURIComponent(KINGDEV_API_KEY)}`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    resp = await r.json();
+  } catch(e){
+    console.log("[KD] fetch error:", e.message);
+    return;
+  }
+
+  if(!resp || resp.status !== "success" || !Array.isArray(resp.categories)){
+    console.log("[KD] invalid response:", JSON.stringify(resp).slice(0, 200));
+    return;
+  }
+
+  let items = [];
+  if(KINGDEV_ONLY_ID){
+    for(const c of resp.categories){
+      for(const p of (c.products || [])){
+        if(String(p.id) === String(KINGDEV_ONLY_ID)){
+          items.push({ id: p.id, name: p.name, price: p.price, amount: p.amount || 0, category: c.name });
+        }
+      }
+    }
+  } else {
+    for(const c of resp.categories){
+      const catHasUg = /ugphone/i.test(c.name || "");
+      for(const p of (c.products || [])){
+        if(catHasUg || /ugphone/i.test(p.name || "")){
+          items.push({ id: p.id, name: p.name, price: p.price, amount: p.amount || 0, category: c.name });
+        }
+      }
+    }
+  }
+
+  const inStock = items.filter(x => x.amount > 0);
+  const state = loadKdState();
+  const now = Date.now();
+
+  let newSig, title, body;
+
+  if(items.length === 0){
+    newSig = "none";
+    title = "❌ Không có UGPhone";
+    body = "KingDev hiện không có sản phẩm UGPhone nào";
+  } else if(inStock.length > 0){
+    const sig = JSON.stringify(inStock.map(x => `${x.id}:${x.amount}:${x.price}`));
+    newSig = "has:" + sig;
+    const first = inStock[0];
+    title = "✅ CÓ HÀNG UGPhone!";
+    body = `Có ${inStock.length} SP: ${first.name} — ${first.price}đ — còn ${first.amount}`;
+  } else {
+    const sig = JSON.stringify(items.map(x => `${x.id}:${x.price}`));
+    newSig = "empty:" + sig;
+    const first = items[0];
+    title = "⏳ UGPhone hết hàng";
+    body = `${first.name} — ${first.price}đ (hết)`;
+  }
+
+  if(newSig === state.sig){
+    console.log("[KD] unchanged:", newSig.slice(0, 60));
+    return;
+  }
+
+  const COOLDOWN = 60 * 1000;
+  if(now - (state.lastNotifyTime || 0) < COOLDOWN){
+    console.log("[KD] cooldown — state đổi nhưng chưa báo");
+    state.sig = newSig;
+    state.time = now;
+    saveKdState(state);
+    return;
+  }
+
+  kdNotify(title, body);
+  state.sig = newSig;
+  state.time = now;
+  state.lastNotifyTime = now;
+  saveKdState(state);
+}
+
+if(KINGDEV_API_KEY){
+  console.log("👁️  KingDev watcher ON — mỗi", KINGDEV_INTERVAL, "s");
+  if(KINGDEV_ONLY_ID) console.log("   Chỉ check ID:", KINGDEV_ONLY_ID);
+  checkKingDevOnce();
+  setInterval(checkKingDevOnce, KINGDEV_INTERVAL * 1000);
+} else {
+  console.log("⚠️  KINGDEV_API_KEY chưa set — watcher tắt");
+}
+
+/* ==== START ==== */
 app.listen(PORT, () => console.log("🚀 UgPhone Notice server chạy port", PORT));

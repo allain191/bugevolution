@@ -164,10 +164,25 @@ function kdNotify(title, body){
 async function checkKingDevOnce(){
   if(!KINGDEV_API_KEY) return;
   let resp;
+  let rawText = "";
   try{
     const url = `https://kingdev.shop/api/products.php?api_key=${encodeURIComponent(KINGDEV_API_KEY)}`;
-    const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
-    resp = await r.json();
+    const r = await fetch(url, {
+      signal: AbortSignal.timeout(20000),
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8",
+        "Referer": "https://kingdev.shop/"
+      }
+    });
+    rawText = await r.text();
+    try{
+      resp = JSON.parse(rawText);
+    } catch(parseErr){
+      console.log("[KD] non-JSON response (status", r.status, "):", rawText.slice(0, 200).replace(/\s+/g, " "));
+      return;
+    }
   } catch(e){
     console.log("[KD] fetch error:", e.message);
     return;
